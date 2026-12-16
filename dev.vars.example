@@ -1,0 +1,11 @@
+# Copie para .dev.vars e preencha com os dados do app criado em
+# https://dash.cloudflare.com > Realtime > SFU. Nunca comite o .dev.vars.
+# Senha pedida para criar uma sala. Quem recebe o link entra sem ela.
+ROOM_PASSWORD=""
+
+REALTIME_APP_ID=""
+REALTIME_APP_SECRET=""
+
+# Opcional: TURN, para quem está em rede que bloqueia UDP.
+# TURN_KEY_ID=""
+# TURN_KEY_SECRET=""

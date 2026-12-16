@@ -1,0 +1,156 @@
+import type { IceServer, Layer, Requests } from "../shared/protocol";
+import { pickCodec } from "./codec";
+import { captureConstraints, encodingLimits, orderCodecs, stereoOpus, withStartBitrate, type Settings } from "./quality";
+
+export interface PublishApi {
+  publish(args: Requests["publish"]["in"]): Promise<Requests["publish"]["out"]>;
+  live(): Promise<unknown>;
+}
+
+const IDLE_DELAY = 3000;
+
+/** Uma captura de tela e sua conexão de envio. A captura sobrevive a reconexões. */
+export class Publisher {
+  pc: RTCPeerConnection | null = null;
+  private watched: ReadonlySet<Layer> = new Set();
+  private idleTimer = 0;
+  private stopped = false;
+
+  private constructor(
+    readonly stream: MediaStream,
+    private settings: Settings,
+    private api: PublishApi,
+    private onLost: () => void,
+  ) {}
+
+  /** Precisa ser chamado direto de um clique: o navegador exige. */
+  static async capture(settings: Settings, api: PublishApi, on: { ended(): void; lost(): void }) {
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: captureConstraints(settings),
+      audio: settings.audio
+        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+        : false,
+      // Dicas para o seletor do navegador; quem não conhece ignora.
+      ...{ systemAudio: "include", surfaceSwitching: "include", selfBrowserSurface: "exclude" },
+    });
+    const self = new Publisher(stream, settings, api, on.lost);
+    self.video.addEventListener("ended", on.ended);
+    self.applyHint();
+    return self;
+  }
+
+  get video() {
+    return this.stream.getVideoTracks()[0]!;
+  }
+
+  get hasAudio() {
+    return this.stream.getAudioTracks().length > 0;
+  }
+
+  async connect(iceServers: IceServer[]) {
+    this.pc?.close();
+    const pc = (this.pc = new RTCPeerConnection({ iceServers, bundlePolicy: "max-bundle" }));
+    const layers: Layer[] = this.settings.light ? ["f", "h"] : ["f"];
+    const video = pc.addTransceiver(this.video, {
+      direction: "sendonly",
+      streams: [this.stream],
+      sendEncodings: layers.map((l) => ({
+        ...(layers.length > 1 ? { rid: l } : {}),
+        ...encodingLimits(l, this.settings, new Set(layers)),
+      })),
+    });
+    const audioTrack = this.stream.getAudioTracks()[0];
+    const audio = audioTrack && pc.addTransceiver(audioTrack, {
+      direction: "sendonly",
+      streams: [this.stream],
+      sendEncodings: [{ maxBitrate: 128_000 }],
+    });
+    const codecs = RTCRtpSender.getCapabilities("video")?.codecs;
+    if (codecs && "setCodecPreferences" in video) {
+      video.setCodecPreferences(orderCodecs(codecs, await pickCodec(this.settings)));
+    }
+
+    await pc.setLocalDescription(await pc.createOffer());
+    const { sdp } = await this.api.publish({
+      sdp: pc.localDescription!.sdp,
+      video: video.mid!,
+      audio: audio ? audio.mid : null,
+      light: this.settings.light,
+    });
+    if (this.pc !== pc || this.stopped) return pc.close();
+    await pc.setRemoteDescription({ type: "answer", sdp: withStartBitrate(stereoOpus(sdp), this.settings) });
+    await connected(pc);
+    // Só anuncia depois de conectar: antes disso o SFU ainda não tem o que repassar.
+    await this.api.live();
+    if (this.pc !== pc || this.stopped) return;
+    pc.addEventListener("connectionstatechange", () => {
+      if (pc.connectionState === "failed" && this.pc === pc) this.onLost();
+    });
+    this.setWatched(this.watched);
+  }
+
+  /** Ajusta o encoder ao que está sendo assistido agora. */
+  setWatched(watched: ReadonlySet<Layer>) {
+    const grew = [...watched].some((l) => !this.watched.has(l));
+    this.watched = watched;
+    clearTimeout(this.idleTimer);
+    // Sobe na hora; desce com folga, para não oscilar quando alguém recarrega a página.
+    if (grew) void this.applyLimits();
+    else this.idleTimer = window.setTimeout(() => void this.applyLimits(), IDLE_DELAY);
+  }
+
+  /** Troca resolução, FPS e tipo de conteúdo sem renegociar. */
+  async update(settings: Settings) {
+    this.settings = { ...settings, audio: this.settings.audio, codec: this.settings.codec, light: this.settings.light };
+    this.applyHint();
+    await this.video.applyConstraints(captureConstraints(this.settings));
+    await this.applyLimits();
+  }
+
+  stop() {
+    this.stopped = true;
+    clearTimeout(this.idleTimer);
+    this.stream.getTracks().forEach((t) => t.stop());
+    this.pc?.close();
+    this.pc = null;
+  }
+
+  private applyHint() {
+    this.video.contentHint = this.settings.content === "text" ? "detail" : "motion";
+  }
+
+  private limiting = Promise.resolve();
+
+  /** Em fila: setParameters falha se outra chamada estiver em andamento. */
+  private applyLimits() {
+    this.limiting = this.limiting.then(async () => {
+      const sender = this.pc?.getSenders().find((s) => s.track?.kind === "video");
+      if (!sender) return;
+      const params = sender.getParameters() as RTCRtpSendParameters & { degradationPreference?: string };
+      for (const e of params.encodings) {
+        Object.assign(e, encodingLimits((e.rid as Layer) || "f", this.settings, this.watched));
+      }
+      params.degradationPreference = this.settings.content === "text" ? "maintain-resolution" : "maintain-framerate";
+      await sender.setParameters(params);
+    }).catch((e) => console.warn("Não foi possível ajustar o encoder", e));
+    return this.limiting;
+  }
+}
+
+export function connected(pc: RTCPeerConnection, timeout = 15_000) {
+  return new Promise<void>((resolve, reject) => {
+    const done = (error?: string) => {
+      clearTimeout(timer);
+      pc.removeEventListener("connectionstatechange", check);
+      error ? reject(new Error(error)) : resolve();
+    };
+    const check = () => {
+      if (pc.connectionState === "connected") done();
+      else if (pc.connectionState === "failed" || pc.connectionState === "closed") done("A conexão de vídeo falhou");
+    };
+    const timer = setTimeout(
+      () => done("A conexão de vídeo não foi estabelecida. A rede pode estar bloqueando UDP."), timeout);
+    pc.addEventListener("connectionstatechange", check);
+    check();
+  });
+}

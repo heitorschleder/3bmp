@@ -1,0 +1,208 @@
+import { DurableObject } from "cloudflare:workers";
+import {
+  CLOSE_BAD_REQUEST, CLOSE_FULL, CLOSE_REPLACED, cleanNick, isLayer,
+  type ClientMessage, type Layer, type Op, type Peer, type Requests, type ServerMessage, type ShareInfo,
+} from "../shared/protocol";
+import type { Env } from "./index";
+import { Sfu } from "./sfu";
+
+interface Share extends ShareInfo { session: string; live: boolean }
+interface Watch { session: string; mid: string; share: string; layer: Layer }
+interface Member { id: string; nick: string; share: Share | null; watches: Record<string, Watch> }
+
+const MAX_MESSAGE = 64 * 1024;
+const MAX_WATCHES = 12;
+
+/**
+ * Uma sala. Todo o estado fica anexado aos próprios WebSockets: nada vai para
+ * disco, a sala hiberna entre mensagens e some quando a última pessoa sai.
+ */
+export class Room extends DurableObject<Env> {
+  private sfu = new Sfu(this.env);
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  override async fetch() {
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  override async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    let msg: ClientMessage;
+    try {
+      if (typeof raw !== "string" || raw.length > MAX_MESSAGE) throw 0;
+      msg = JSON.parse(raw);
+    } catch {
+      return ws.close(CLOSE_BAD_REQUEST, "mensagem inválida");
+    }
+    if (msg.t === "hello") return this.join(ws, msg);
+    if (msg.t !== "req" || !member(ws)) return ws.close(CLOSE_BAD_REQUEST, "mensagem inválida");
+    try {
+      const handler = this.handlers[msg.op] as ((ws: WebSocket, args: unknown) => Promise<unknown>) | undefined;
+      if (!handler) throw new Error("Operação desconhecida");
+      send(ws, { t: "res", n: msg.n, data: await handler(ws, msg.args ?? {}) });
+    } catch (e) {
+      console.error(msg.op, e);
+      send(ws, { t: "err", n: msg.n, error: e instanceof Error ? e.message : "Erro inesperado" });
+    }
+  }
+
+  override async webSocketClose(ws: WebSocket) {
+    this.leave(ws);
+  }
+
+  override async webSocketError(ws: WebSocket) {
+    this.leave(ws);
+  }
+
+  private async join(ws: WebSocket, msg: { nick: string; token: string }) {
+    const nick = cleanNick(msg.nick);
+    if (!nick || typeof msg.token !== "string" || msg.token.length < 16 || member(ws)) {
+      return ws.close(CLOSE_BAD_REQUEST, "entrada inválida");
+    }
+    // O id público é o hash de um segredo do navegador: reconectar mantém a
+    // identidade, e ninguém consegue assumir a de outra pessoa.
+    const id = await hash(msg.token);
+    const others = this.members().filter(([s]) => s !== ws);
+    const previous = others.filter(([, m]) => m.id === id);
+    if (others.length - previous.length >= Number(this.env.MAX_PEERS || 20)) {
+      return ws.close(CLOSE_FULL, "sala cheia");
+    }
+    for (const [old] of previous) {
+      old.serializeAttachment(null);
+      old.close(CLOSE_REPLACED, "substituída");
+    }
+    ws.serializeAttachment({ id, nick, share: null, watches: {} } satisfies Member);
+    this.broadcast();
+    send(ws, { t: "welcome", id, iceServers: await this.sfu.iceServers() });
+  }
+
+  private leave(ws: WebSocket) {
+    if (!member(ws)) return;
+    ws.serializeAttachment(null);
+    this.broadcast();
+  }
+
+  private handlers: { [K in Op]: (ws: WebSocket, args: Requests[K]["in"]) => Promise<Requests[K]["out"]> } = {
+    publish: async (ws, { sdp, video, audio, light }) => {
+      if (!str(sdp) || !str(video) || (audio !== null && !str(audio))) throw new Error("Pedido inválido");
+      const tracks = [{ mid: video, trackName: "video" }];
+      if (audio !== null) tracks.push({ mid: audio, trackName: "audio" });
+      const res = await this.sfu.publish(sdp, tracks);
+      update(ws, (m) => {
+        m.share = {
+          id: crypto.randomUUID().slice(0, 8),
+          session: res.session, audio: audio !== null, light: !!light, live: false,
+        };
+      });
+      return { sdp: res.sdp };
+    },
+
+    live: async (ws) => {
+      update(ws, (m) => {
+        if (!m.share) throw new Error("Nenhuma transmissão ativa");
+        m.share.live = true;
+      });
+      this.broadcast();
+      return {};
+    },
+
+    unpublish: async (ws) => {
+      update(ws, (m) => { m.share = null; });
+      this.broadcast();
+      return {};
+    },
+
+    watch: async (ws, { peer, layer }) => {
+      if (!isLayer(layer)) throw new Error("Pedido inválido");
+      const share = this.liveShare(peer);
+      const known = member(ws)!.watches;
+      if (!(peer in known) && Object.keys(known).length >= MAX_WATCHES) {
+        throw new Error("Limite de telas abertas atingido");
+      }
+      const names = share.audio ? ["video", "audio"] : ["video"];
+      const { sdp, session, mid } = await this.sfu.pull(share.session, names, share.light ? layer : null);
+      update(ws, (m) => { m.watches[peer] = { session, mid, share: share.id, layer }; });
+      this.broadcast();
+      return { sdp };
+    },
+
+    answer: async (ws, { peer, sdp }) => {
+      const watch = member(ws)?.watches[peer];
+      if (!watch || !str(sdp)) throw new Error("Pedido inválido");
+      await this.sfu.answer(watch.session, sdp);
+      return {};
+    },
+
+    layer: async (ws, { peer, layer }) => {
+      const watch = member(ws)?.watches[peer];
+      if (!watch || !isLayer(layer)) throw new Error("Pedido inválido");
+      await this.sfu.setLayer(watch.session, watch.mid, layer);
+      update(ws, (m) => { const w = m.watches[peer]; if (w) w.layer = layer; });
+      this.broadcast();
+      return {};
+    },
+
+    unwatch: async (ws, { peer }) => {
+      update(ws, (m) => { delete m.watches[peer]; });
+      this.broadcast();
+      return {};
+    },
+  };
+
+  private liveShare(peer: string) {
+    const share = this.members().find(([, m]) => m.id === peer)?.[1].share;
+    if (!share?.live) throw new Error("Essa tela não está mais sendo compartilhada");
+    return share;
+  }
+
+  private members() {
+    return this.ctx.getWebSockets().flatMap((ws): [WebSocket, Member][] => {
+      const m = member(ws);
+      return m ? [[ws, m]] : [];
+    });
+  }
+
+  private broadcast() {
+    const all = this.members();
+    const live = new Map(all.flatMap(([, m]) => (m.share?.live ? [[m.id, m.share.id] as const] : [])));
+    const peers = all.map(([, { id, nick, share, watches }]): Peer => ({
+      id,
+      nick,
+      share: share?.live ? { id: share.id, audio: share.audio, light: share.light } : null,
+      watching: Object.fromEntries(
+        Object.entries(watches).filter(([p, w]) => live.get(p) === w.share).map(([p, w]) => [p, w.layer]),
+      ),
+    }));
+    for (const [ws] of all) send(ws, { t: "state", peers });
+  }
+}
+
+const str = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+
+const member = (ws: WebSocket) => ws.deserializeAttachment() as Member | null;
+
+/** Relê o anexo na hora de gravar: outra mensagem pode ter mudado o estado durante um await. */
+function update(ws: WebSocket, change: (m: Member) => void) {
+  const m = member(ws);
+  if (!m) throw new Error("Você saiu da sala");
+  change(m);
+  ws.serializeAttachment(m);
+}
+
+function send(ws: WebSocket, msg: ServerMessage) {
+  try {
+    ws.send(JSON.stringify(msg));
+  } catch {
+    // O socket já fechou; webSocketClose cuida do resto.
+  }
+}
+
+async function hash(token: string) {
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+  return [...bytes.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}

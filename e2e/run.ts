@@ -1,0 +1,218 @@
+/**
+ * Teste ponta a ponta: sobe o projeto com o SFU local e coloca três navegadores
+ * de verdade na mesma sala. Precisa do Google Chrome instalado.
+ */
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { chromium, type Page } from "playwright-core";
+import { createServer } from "vite";
+
+const shots = process.env.SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+
+const server = await createServer({ mode: "offline", server: { port: 5397, strictPort: true }, logLevel: "warn" });
+await server.listen();
+const base = "http://localhost:5397";
+const browser = await chromium.launch({
+  channel: "chrome",
+  args: ["--auto-select-tab-capture-source-by-title=FONTE", "--autoplay-policy=no-user-gesture-required"],
+});
+const problems: string[] = [];
+
+async function person(nick: string, url: string): Promise<Page> {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => problems.push(`${nick}: ${e.message}`));
+  // Guarda sockets e conexões para o teste poder inspecionar e derrubar.
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.sockets = [];
+    w.pcs = [];
+    w.WebSocket = class extends WebSocket { constructor(u: string | URL) { super(u); w.sockets.push(this); } };
+    w.RTCPeerConnection = class extends RTCPeerConnection { constructor(c?: RTCConfiguration) { super(c); w.pcs.push(this); } };
+  });
+  await page.goto(url);
+  await page.getByLabel("Nickname").fill(nick);
+  const password = page.getByLabel("Senha para criar salas");
+  if (await password.count()) {
+    await password.fill("errada");
+    await page.locator("form button").click();
+    await page.getByText("Senha incorreta").waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/1-entrada.png` });
+    await password.fill("3bmp");
+  }
+  await page.locator("form button").click();
+  await page.locator(".people li", { hasText: `${nick} (você)` }).waitFor();
+  return page;
+}
+
+async function until<T>(what: string, read: () => Promise<T>, ok: (v: T) => boolean, ms = 20_000): Promise<T> {
+  const end = Date.now() + ms;
+  let v = await read();
+  while (!ok(v)) {
+    if (Date.now() > end) assert.fail(`${what}: último valor ${JSON.stringify(v)}`);
+    await new Promise((r) => setTimeout(r, 250));
+    v = await read();
+  }
+  console.log(`  ok  ${what}`, JSON.stringify(v));
+  return v;
+}
+
+const video = (page: Page) =>
+  page.evaluate(() => {
+    const v = document.querySelector("video");
+    return { width: v?.videoWidth ?? 0, frames: v?.getVideoPlaybackQuality().totalVideoFrames ?? 0 };
+  });
+
+const sent = (page: Page) =>
+  page.evaluate(async () => {
+    const pc = (window as any).pcs.filter((p: RTCPeerConnection) => p.connectionState === "connected").at(-1);
+    const rows = pc ? [...(await pc.getStats()).values()] : [];
+    return rows
+      .filter((r: any) => r.type === "outbound-rtp" && r.kind === "video")
+      .map((r: any) => ({
+        rid: r.rid, active: r.active, fps: r.framesPerSecond ?? 0, width: r.frameWidth ?? 0,
+        engine: r.encoderImplementation, hw: r.powerEfficientEncoder,
+        codec: rows.find((c: any) => c.id === r.codecId)?.mimeType,
+      }));
+  });
+
+const playing = async (what: string, page: Page, min = 0) => {
+  let start = await until(`${what}: imagem chegou`, () => video(page), (v) => v.width > min);
+  await until(`${what}: imagem anda`, () => video(page), (v) => {
+    if (v.frames < start.frames) start = v; // a conexão trocou: conta de novo
+    return v.width > min && v.frames > start.frames + 10;
+  });
+};
+const connections = (page: Page) => page.evaluate(() => (window as any).pcs.length as number);
+
+try {
+  const source = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  await source.setContent(`<title>FONTE</title><body style="margin:0;background:#234;color:#fff;font:80px monospace">
+    <p id=t></p><div id=b style="width:200px;height:200px;background:#fc3;position:absolute"></div>
+    <script>let n=0;(function f(){n++;t.textContent="quadro "+n;b.style.left=n*5%1000+"px";requestAnimationFrame(f)})()</script>`);
+
+  console.log("Entrada");
+  const ana = await person("Ana", base);
+  const link = ana.url();
+  assert.match(link, /\/s\/[a-z0-9]{24}$/);
+  if (shots) await ana.screenshot({ path: `${shots}/2-vazia.png` });
+  const beto = await person("Beto", link);
+  const caio = await person("Caio", link);
+  await until("três pessoas na sala", () => ana.locator(".people li").count(), (n) => n === 3);
+
+  console.log("Transmissão");
+  const share = async (light: boolean) => {
+    await ana.getByRole("button", { name: "Compartilhar tela" }).click();
+    await ana.locator("summary").click();
+    await ana.getByLabel("Oferecer versão leve").setChecked(light);
+    await ana.getByLabel("Enviar o som").setChecked(light);
+    if (shots && !light) await ana.screenshot({ path: `${shots}/3-dialogo.png` });
+    await ana.getByRole("button", { name: "Escolher tela" }).click();
+    await ana.getByText("Você está compartilhando").waitFor({ timeout: 20_000 });
+  };
+  await share(false);
+  await beto.getByRole("button", { name: "Assistir" }).waitFor();
+  await until("sem espectadores, o encoder fica em espera", () => sent(ana), (s) => s[0]!.width > 0 && s[0]!.fps <= 2 && s[0]!.width < 400);
+  if (shots) await ana.screenshot({ path: `${shots}/4-transmitindo.png` });
+
+  const clicked = Date.now();
+  await beto.getByRole("button", { name: "Assistir" }).click();
+  await until("imagem cheia para Beto", () => video(beto), (v) => v.width > 600);
+  console.log(`      do clique à imagem cheia: ${Date.now() - clicked} ms`);
+  await playing("Beto", beto, 600);
+  await until("com espectador, volta à qualidade cheia", () => sent(ana), (s) => s[0]!.fps >= 10 && s[0]!.width > 600);
+  await ana.getByText("Assistindo agora: Beto").waitFor();
+  await caio.getByRole("button", { name: "Assistir" }).click();
+  await playing("Caio", caio, 600);
+  if (shots) {
+    await beto.getByRole("button", { name: "Estatísticas" }).click();
+    await beto.waitForTimeout(4500);
+    await beto.locator(".tile").hover();
+    await beto.screenshot({ path: `${shots}/5-assistindo.png` });
+  }
+
+  console.log("Reconexão");
+  const drop = (p: Page) => p.evaluate(() => (window as any).sockets.at(-1).close());
+  const before = await connections(beto);
+  await drop(beto);
+  await beto.getByText("Reconectando").waitFor();
+  await until("Beto abre uma conexão nova", () => connections(beto), (n) => n > before);
+  await playing("Beto após cair", beto, 600);
+  await drop(ana);
+  await ana.getByText("Reconectando").waitFor();
+  await ana.getByText("Você está compartilhando").waitFor();
+  await until("Caio reabre sozinho", () => connections(caio), (n) => n >= 2);
+  await playing("Caio após Ana cair", caio, 600);
+  await until("ninguém duplicado", () => ana.locator(".people li").count(), (n) => n === 3);
+
+  console.log("Encerramento");
+  await beto.getByRole("button", { name: "Fechar" }).click();
+  await caio.getByRole("button", { name: "Fechar" }).click();
+  await until("volta para a espera quando todos fecham", () => sent(ana), (s) => s[0]!.fps <= 2 && s[0]!.width < 400);
+  await ana.getByRole("button", { name: "Parar de compartilhar" }).click();
+  await beto.getByText("Ninguém está compartilhando").waitFor();
+
+  console.log("Versão leve e som");
+  await share(true);
+  await beto.getByRole("button", { name: "Assistir" }).click();
+  await playing("Beto", beto, 600);
+  await beto.getByRole("button", { name: "Silenciar" }).waitFor({ state: "attached" });
+  await until("som chega para Beto", () => beto.evaluate(async () => {
+    const rows = [...(await (window as any).pcs.at(-1).getStats()).values()];
+    const r = rows.find((x: any) => x.type === "inbound-rtp" && x.kind === "audio");
+    return { packets: r?.packetsReceived ?? 0, fmtp: rows.find((c: any) => c.id === r?.codecId)?.sdpFmtpLine ?? "" };
+  }), (a) => a.packets > 20 && a.fmtp.includes("stereo=1"));
+  const layer = (s: Awaited<ReturnType<typeof sent>>, rid: string) => s.find((x) => x.rid === rid);
+  await until("versão leve não é codificada à toa", () => sent(ana), (s) => layer(s, "h")?.active === false);
+  await beto.getByRole("button", { name: "Versão leve" }).click();
+  await until("versão leve ligada", () => sent(ana), (s) => layer(s, "h")?.active === true && layer(s, "h")!.fps > 5);
+  await until("Beto recebe metade da resolução", () => video(beto), (v) => v.width > 0 && v.width <= 960);
+
+  console.log("Saída");
+  await ana.getByRole("button", { name: "Sair" }).click();
+  await until("Ana saiu da lista", () => beto.locator(".people li").count(), (n) => n === 2);
+
+  console.log("Proteções");
+  const codes = await beto.evaluate(async () => {
+    const { id } = await (await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ password: "3bmp" }) })).json();
+    const join = (nick: string) => new Promise<number>((done) => {
+      const ws = new WebSocket(`ws://${location.host}/api/rooms/${id}`);
+      ws.onopen = () => ws.send(JSON.stringify({ t: "hello", nick, token: crypto.randomUUID() }));
+      ws.onmessage = (e) => JSON.parse(e.data).t === "welcome" && done(0);
+      ws.onclose = (e) => done(e.code);
+    });
+    const out = [await join("   ")];
+    for (let i = 0; i < 21; i++) out.push(await join(`p${i}`));
+    return out;
+  });
+  assert.equal(codes[0], 4003, "nickname vazio é recusado");
+  assert.deepEqual(codes.slice(1, 21), Array(20).fill(0), "20 pessoas entram");
+  assert.equal(codes[21], 4002, "a 21ª encontra a sala cheia");
+  const forged = await browser.newPage();
+  await forged.goto(link.slice(0, -1) + (link.endsWith("a") ? "b" : "a"));
+  await forged.getByLabel("Nickname").fill("Intruso");
+  await forged.locator("form button").click();
+  await forged.getByText("Este link não vale mais").waitFor();
+  console.log("  ok  link inventado não abre sala");
+  const { get } = await import("node:http");
+  const foreign = await new Promise((done, fail) =>
+    get(link.replace("/s/", "/api/rooms/"), {
+      headers: { Connection: "Upgrade", Upgrade: "websocket", Origin: "https://outro.example", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==" },
+    }, (r) => done(r.statusCode)).on("upgrade", () => done(101)).on("error", fail));
+  assert.notEqual(foreign, 101, "outro site não abre a sala");
+  console.log("  ok  nickname vazio, sala cheia e origem externa recusados", foreign);
+
+  assert.deepEqual(problems, [], "erros de JavaScript nas páginas");
+  console.log("\nTudo certo.");
+} catch (e) {
+  console.error("\nFalhou:", e, problems);
+  if (shots) for (const [i, c] of browser.contexts().entries()) {
+    await c.pages()[0]?.screenshot({ path: `${shots}/falha-${i}.png` }).catch(() => {});
+  }
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+  await server.close();
+  process.exit();
+}

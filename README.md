@@ -1,0 +1,64 @@
+# 3BMP
+
+Compartilhamento de tela no navegador, feito para gastar o mínimo. Entra quem tem o link, só com um nickname.
+
+## Rodar
+
+Precisa do Node 22 (`nvm use`).
+
+```sh
+npm install
+npm run dev               # tudo local, sem conta (senha para criar salas: 3bmp)
+npm run dev:cloudflare    # vídeo pela Cloudflare, precisa do .dev.vars
+npm test                  # testes de unidade
+npm run test:e2e          # três Chromes numa sala, com vídeo de verdade
+```
+
+Para testar sozinho, abra o link da sala em duas janelas. Em outros aparelhos a captura exige HTTPS, então faça o deploy.
+
+O SFU de desenvolvimento só prova que tudo funciona. Para medir qualidade e latência, use a Cloudflare.
+
+## Usar a Cloudflare
+
+1. No painel da Cloudflare, crie um app em **Realtime > SFU**. Anote o App ID e o token.
+2. `cp dev.vars.example .dev.vars`, preencha os dois valores e escolha a `ROOM_PASSWORD`.
+3. `npm run dev:cloudflare`
+
+## Publicar
+
+```sh
+npx wrangler login
+npm run deploy
+npx wrangler secret put ROOM_PASSWORD
+npx wrangler secret put REALTIME_APP_ID
+npx wrangler secret put REALTIME_APP_SECRET
+```
+
+Opcional, para quem está em rede que bloqueia UDP: crie uma chave em **Realtime > TURN** e cadastre `TURN_KEY_ID` e `TURN_KEY_SECRET` do mesmo jeito.
+
+O vídeo conta na franquia da sua conta (1.000 GB por mês, depois US$ 0,05 por GB), por isso criar salas exige a `ROOM_PASSWORD`. Use uma senha longa. Quem recebe o link entra sem senha, e o link continua valendo até você trocar a senha. Sem `ROOM_PASSWORD` configurada, o servidor recusa tudo.
+
+O limite por sala é `MAX_PEERS`, no `wrangler.jsonc`.
+
+## Como funciona
+
+```
+src/client   interface e mídia (Preact)
+src/worker   salas (Durable Object) e chamadas ao SFU
+src/shared   protocolo entre os dois
+dev          SFU local de desenvolvimento
+```
+
+Quem transmite envia uma cópia só, e o SFU repassa para cada espectador sem recodificar. A sala guarda o estado nos próprios WebSockets: não há banco, e ela some quando esvazia. O id da sala é assinado pelo servidor, e é assim que ele sabe que a sala foi criada com a senha. Só `src/worker/sfu.ts` conhece a API da Cloudflare.
+
+O que mantém o consumo baixo:
+
+- **Codec por hardware.** O modo automático pergunta ao navegador qual codec a máquina codifica por hardware. Em H.264 o perfil High vem primeiro: no Mac, o Chrome só usa hardware com ele.
+- **Espera.** Sem espectadores, o envio cai para 1 fps em miniatura. Não para de vez porque o SFU descarta tracks que ficam 30 s sem pacotes.
+- **Só o que está aberto.** Cada pessoa recebe apenas as telas que abriu. Com a aba escondida por 10 s, telas sem som são pausadas.
+- **Versão leve sob demanda.** A segunda resolução só é codificada enquanto alguém a usa.
+- **Captura já no tamanho certo.** A redução acontece na captura, antes do encoder.
+
+## Licença
+
+[MIT](LICENSE)

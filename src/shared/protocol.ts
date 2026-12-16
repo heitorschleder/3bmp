@@ -1,0 +1,66 @@
+/** Mensagens trocadas entre o navegador e a sala (Durable Object). */
+
+/** Camada de vídeo: `f` é a qualidade cheia, `h` é a versão leve (simulcast). */
+export type Layer = "f" | "h";
+
+export interface ShareInfo {
+  /** Muda a cada publicação; quem assiste usa isso para saber que deve reconectar. */
+  id: string;
+  audio: boolean;
+  /** Se existe uma versão leve para escolher. */
+  light: boolean;
+}
+
+export interface Peer {
+  id: string;
+  nick: string;
+  share: ShareInfo | null;
+  /** Telas que esta pessoa está recebendo: id de quem transmite -> camada. */
+  watching: Record<string, Layer>;
+}
+
+export interface Requests {
+  /** Envia a oferta da transmissão. A tela só aparece para os outros após `live`. */
+  publish: { in: { sdp: string; video: string; audio: string | null; light: boolean }; out: { sdp: string } };
+  live: { in: {}; out: {} };
+  unpublish: { in: {}; out: {} };
+  watch: { in: { peer: string; layer: Layer }; out: { sdp: string } };
+  answer: { in: { peer: string; sdp: string }; out: {} };
+  layer: { in: { peer: string; layer: Layer }; out: {} };
+  unwatch: { in: { peer: string }; out: {} };
+}
+export type Op = keyof Requests;
+
+export type ClientMessage =
+  | { t: "hello"; nick: string; token: string }
+  | { [K in Op]: { t: "req"; n: number; op: K; args: Requests[K]["in"] } }[Op];
+
+export type ServerMessage =
+  | { t: "welcome"; id: string; iceServers: IceServer[] }
+  | { t: "state"; peers: Peer[] }
+  | { t: "res"; n: number; data: unknown }
+  | { t: "err"; n: number; error: string };
+
+export interface IceServer {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+/** Códigos de fechamento do WebSocket que não devem gerar reconexão. */
+export const CLOSE_REPLACED = 4001;
+export const CLOSE_FULL = 4002;
+export const CLOSE_BAD_REQUEST = 4003;
+export const CLOSE_BAD_LINK = 4004;
+
+export const NICK_MAX = 24;
+export const ROOM_ID = /^[a-z0-9]{24}$/;
+
+export function cleanNick(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  // \p{C} remove caracteres de controle e invisíveis usados para nicks "vazios".
+  const clean = raw.replace(/\p{C}/gu, "").replace(/\s+/g, " ").trim();
+  return [...clean].slice(0, NICK_MAX).join("");
+}
+
+export const isLayer = (v: unknown): v is Layer => v === "f" || v === "h";
