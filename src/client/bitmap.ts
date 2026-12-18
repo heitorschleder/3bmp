@@ -1,9 +1,10 @@
 /** Avatares: um BMP de 8x8 com 24 bits (3 bytes por pixel), gerado do nickname. */
 
 const SIZE = 8;
+/** Metais e pátinas, para combinar com o brasão e ainda distinguir as pessoas. */
 const COLORS: [number, number][] = [
-  [0xffd23f, 0x7a3b00], [0xff8a5b, 0x5c1230], [0xf2f7f2, 0x1d6f74], [0x9be564, 0x14532d],
-  [0x8ec5ff, 0x1e2f7a], [0xffa8d5, 0x6b1450], [0xc9b6ff, 0x3b1d78], [0x7df0dc, 0x084f56],
+  [0xd6d1c7, 0x2a2a2a], [0xd9a066, 0x3a2414], [0xb8c4cc, 0x1f2a33], [0x9fbf9a, 0x1e2e1f],
+  [0xe0b84f, 0x332810], [0xc98a7d, 0x3a1d18], [0xa9a3c9, 0x24213a], [0x8fc2b8, 0x16302c],
 ];
 const cache = new Map<string, string>();
 
@@ -51,13 +52,3 @@ function random(seed: string) {
     return (h = h >>> 0);
   };
 }
-
-const GLYPHS = [
-  ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
-  ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
-  ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
-  ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
-];
-export const WORDMARK = GLYPHS.flatMap((g, i) =>
-  g.flatMap((row, y) => [...row].flatMap((on, x) => (on === "1" ? [`M${i * 6 + x} ${y}h1v1h-1z`] : []))),
-).join("");

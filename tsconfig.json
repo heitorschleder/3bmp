@@ -4,7 +4,13 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["node", "vite/client"],
     "jsx": "react-jsx", "jsxImportSource": "preact",
     "strict": true, "noUnusedLocals": true, "noUncheckedIndexedAccess": true,
-    "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true
+    "noEmit": true,
+    "paths": {
+      "@/*": ["./src/client/*"],
+      "react": ["./node_modules/preact/compat/"],
+      "react/jsx-runtime": ["./node_modules/preact/jsx-runtime"],
+      "react-dom": ["./node_modules/preact/compat/"]
+    }, "skipLibCheck": true, "allowImportingTsExtensions": true
   },
   "include": ["src/client", "src/shared", "dev", "e2e", "test", "vite.config.ts"]
 }

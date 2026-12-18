@@ -1,6 +1,6 @@
 # 3BMP
 
-Compartilhamento de tela no navegador, feito para gastar o mínimo. Entra quem tem o link, só com um nickname.
+Compartilhamento de tela do 3º Batalhão Marreta Preta, feito para gastar o mínimo. Roda no navegador, e quem tem o link entra só com um nickname.
 
 ## Rodar
 
@@ -14,7 +14,7 @@ npm test                  # testes de unidade
 npm run test:e2e          # três Chromes numa sala, com vídeo de verdade
 ```
 
-Para testar sozinho, abra o link da sala em duas janelas. Em outros aparelhos a captura exige HTTPS, então faça o deploy.
+Para testar sozinho, abra o link da sala em duas janelas. Para expor o servidor local por um túnel (`cloudflared tunnel --url http://localhost:5173`), troque a senha: `DEV_ROOM_PASSWORD=outra npm run dev`. Em outros aparelhos a captura exige HTTPS, então faça o deploy.
 
 O SFU de desenvolvimento só prova que tudo funciona. Para medir qualidade e latência, use a Cloudflare.
 
@@ -43,13 +43,15 @@ O limite por sala é `MAX_PEERS`, no `wrangler.jsonc`.
 ## Como funciona
 
 ```
-src/client   interface e mídia (Preact)
+src/client   interface (Preact + shadcn/ui) e mídia
 src/worker   salas (Durable Object) e chamadas ao SFU
 src/shared   protocolo entre os dois
 dev          SFU local de desenvolvimento
 ```
 
 Quem transmite envia uma cópia só, e o SFU repassa para cada espectador sem recodificar. A sala guarda o estado nos próprios WebSockets: não há banco, e ela some quando esvazia. O id da sala é assinado pelo servidor, e é assim que ele sabe que a sala foi criada com a senha. Só `src/worker/sfu.ts` conhece a API da Cloudflare.
+
+Os componentes do shadcn/ui (`src/client/components/ui`) rodam no Preact pela camada `preact/compat`, configurada no `vite.config.ts`. Neles, use `className`, não `class`. A janela de compartilhar é carregada só quando alguém a abre.
 
 O que mantém o consumo baixo:
 

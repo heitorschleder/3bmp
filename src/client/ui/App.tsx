@@ -1,6 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { cleanNick, NICK_MAX, ROOM_ID } from "../../shared/protocol";
-import { avatar, WORDMARK } from "../bitmap";
+import { avatar } from "../bitmap";
 import { RoomClient } from "../room";
 import { RoomView } from "./Room";
 
@@ -33,7 +36,7 @@ export function App() {
     addEventListener("popstate", sync);
     return () => removeEventListener("popstate", sync);
   }, []);
-  useEffect(() => room ? () => room.leave() : undefined, [room]);
+  useEffect(() => (room ? () => room.leave() : undefined), [room]);
 
   const enter = async (nick: string, password: string) => {
     let id = roomId;
@@ -53,11 +56,23 @@ export function App() {
   return room ? <RoomView room={room} onLeave={leave} /> : <Entry joining={!!roomId} onEnter={enter} />;
 }
 
-export function Wordmark() {
+/** Tela com o brasão: entrada e avisos de fim de sala. */
+export function CrestLayout({ children }: { children: preact.ComponentChildren }) {
   return (
-    <svg class="wordmark" viewBox="0 0 23 7" shape-rendering="crispEdges" role="img" aria-label="3BMP">
-      <path d={WORDMARK} fill="currentColor" />
-    </svg>
+    <main class="mx-auto grid min-h-full max-w-6xl items-center gap-8 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:gap-16 lg:px-12">
+      <img
+        src="/crest.webp" width={640} height={674} fetchpriority="high"
+        alt="Brasão do 3º Batalhão Marreta Preta"
+        class="mx-auto w-full max-w-64 sm:max-w-80 lg:max-w-[34rem]"
+      />
+      <div class="grid gap-6">
+        <hgroup>
+          <h1 class="font-display text-6xl leading-none tracking-wide">3BMP</h1>
+          <p class="mt-1 text-muted-foreground">3º Batalhão Marreta Preta</p>
+        </hgroup>
+        {children}
+      </div>
+    </main>
   );
 }
 
@@ -81,38 +96,38 @@ function Entry({ joining, onEnter }: { joining: boolean; onEnter(nick: string, p
     }
   };
   return (
-    <main class="entry">
-      <h1><Wordmark /></h1>
-      <form onSubmit={submit}>
-        <p>
+    <CrestLayout>
+      <form onSubmit={submit} class="grid gap-5">
+        <p class="text-lg text-pretty">
           {joining
             ? "Você recebeu o link de uma sala. Escolha um nickname para entrar."
             : "Crie uma sala, mande o link e compartilhe sua tela. Quem recebe o link entra sem senha."}
         </p>
-        <label for="nick">Nickname</label>
-        <div class="entry-row">
-          <img class="avatar" src={avatar(clean)} alt="" />
-          <input
-            id="nick" value={nick} onInput={(e) => setNick(e.currentTarget.value)}
-            maxLength={NICK_MAX} autocomplete="username" spellcheck={false} autofocus required
-          />
-          {joining && <button class="primary" disabled={busy}>Entrar na sala</button>}
+        <div class="grid gap-2">
+          <Label htmlFor="nick">Nickname</Label>
+          <div class="flex items-center gap-2">
+            <img src={avatar(clean)} alt="" class="pixelated size-10 shrink-0 rounded-sm" />
+            <Input
+              id="nick" value={nick} onInput={(e) => setNick(e.currentTarget.value)}
+              maxLength={NICK_MAX} autoComplete="username" spellcheck={false} autoFocus required className="h-10"
+            />
+          </div>
         </div>
         {!joining && (
-          <>
-            <label for="password">Senha para criar salas</label>
-            <div class="entry-row">
-              <input
-                id="password" type="password" value={password} autocomplete="current-password" required
-                onInput={(e) => setPassword(e.currentTarget.value)}
-                aria-invalid={!!error} aria-describedby="entry-error"
-              />
-              <button class="primary" disabled={busy}>{busy ? "Criando…" : "Criar sala"}</button>
-            </div>
-          </>
+          <div class="grid gap-2">
+            <Label htmlFor="password">Senha para criar salas</Label>
+            <Input
+              id="password" type="password" value={password} autoComplete="current-password" required className="h-10"
+              onInput={(e) => setPassword(e.currentTarget.value)}
+              aria-invalid={!!error} aria-describedby="entry-error"
+            />
+          </div>
         )}
-        <div id="entry-error" class="error" role="alert">{error}</div>
+        <Button size="lg" disabled={busy}>
+          {joining ? "Entrar na sala" : busy ? "Criando…" : "Criar sala"}
+        </Button>
+        <p id="entry-error" role="alert" class="min-h-6 text-sm text-red-300">{error}</p>
       </form>
-    </main>
+    </CrestLayout>
   );
 }

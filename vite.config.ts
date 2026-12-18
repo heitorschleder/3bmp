@@ -1,8 +1,11 @@
+import { fileURLToPath } from "node:url";
 import { cloudflare } from "@cloudflare/vite-plugin";
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
 
-const SFU_PORT = 8790;
-const LOCAL_PASSWORD = "3bmp";
+const SFU_PORT = Number(process.env.SFU_PORT) || 8790;
+/** Troque com DEV_ROOM_PASSWORD ao expor o servidor local (por exemplo, num túnel). */
+const LOCAL_PASSWORD = process.env.DEV_ROOM_PASSWORD || "3bmp";
 
 /** SFU local em Node, para desenvolver sem conta na Cloudflare. */
 function localSfu(): Plugin {
@@ -22,8 +25,21 @@ function localSfu(): Plugin {
 export default defineConfig(({ mode }) => {
   const local = mode === "offline";
   return {
+    // Permite abrir o servidor local por um túnel do cloudflared.
+    server: { allowedHosts: [".trycloudflare.com"] },
     oxc: { jsx: { runtime: "automatic", importSource: "preact" } },
+    resolve: {
+      // Os componentes do shadcn/ui importam "react"; o Preact atende pela camada de compatibilidade.
+      alias: [
+        { find: "@", replacement: fileURLToPath(new URL("./src/client", import.meta.url)) },
+        { find: /^react$/, replacement: "preact/compat" },
+        { find: /^react-dom$/, replacement: "preact/compat" },
+        { find: /^react-dom\/client$/, replacement: "preact/compat/client" },
+        { find: /^react\/jsx-(dev-)?runtime$/, replacement: "preact/jsx-runtime" },
+      ],
+    },
     plugins: [
+      tailwindcss(),
       local && localSfu(),
       cloudflare({
         ...(local && {

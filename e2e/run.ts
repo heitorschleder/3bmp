@@ -10,6 +10,8 @@ import { createServer } from "vite";
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
+// Portas próprias, para o teste rodar mesmo com o `npm run dev` aberto.
+process.env.SFU_PORT = "8791";
 const server = await createServer({ mode: "offline", server: { port: 5397, strictPort: true }, logLevel: "warn" });
 await server.listen();
 const base = "http://localhost:5397";
@@ -42,7 +44,7 @@ async function person(nick: string, url: string): Promise<Page> {
     await password.fill("3bmp");
   }
   await page.locator("form button").click();
-  await page.locator(".people li", { hasText: `${nick} (você)` }).waitFor();
+  await page.getByRole("list", { name: /na sala/ }).getByRole("listitem").filter({ hasText: `${nick} (você)` }).waitFor();
   return page;
 }
 
@@ -99,12 +101,12 @@ try {
   if (shots) await ana.screenshot({ path: `${shots}/2-vazia.png` });
   const beto = await person("Beto", link);
   const caio = await person("Caio", link);
-  await until("três pessoas na sala", () => ana.locator(".people li").count(), (n) => n === 3);
+  await until("três pessoas na sala", () => ana.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 3);
 
   console.log("Transmissão");
   const share = async (light: boolean) => {
     await ana.getByRole("button", { name: "Compartilhar tela" }).click();
-    await ana.locator("summary").click();
+    await ana.getByRole("button", { name: "Avançado" }).click();
     await ana.getByLabel("Oferecer versão leve").setChecked(light);
     await ana.getByLabel("Enviar o som").setChecked(light);
     if (shots && !light) await ana.screenshot({ path: `${shots}/3-dialogo.png` });
@@ -144,7 +146,7 @@ try {
   await ana.getByText("Você está compartilhando").waitFor();
   await until("Caio reabre sozinho", () => connections(caio), (n) => n >= 2);
   await playing("Caio após Ana cair", caio, 600);
-  await until("ninguém duplicado", () => ana.locator(".people li").count(), (n) => n === 3);
+  await until("ninguém duplicado", () => ana.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 3);
 
   console.log("Encerramento");
   await beto.getByRole("button", { name: "Fechar" }).click();
@@ -171,7 +173,7 @@ try {
 
   console.log("Saída");
   await ana.getByRole("button", { name: "Sair" }).click();
-  await until("Ana saiu da lista", () => beto.locator(".people li").count(), (n) => n === 2);
+  await until("Ana saiu da lista", () => beto.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 2);
 
   console.log("Proteções");
   const codes = await beto.evaluate(async () => {

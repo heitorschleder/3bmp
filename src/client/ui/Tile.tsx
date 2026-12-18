@@ -1,16 +1,23 @@
+import {
+  FeatherIcon, MaximizeIcon, PictureInPicture2Icon, SlidersHorizontalIcon, Volume2Icon, VolumeXIcon, XIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { Button } from "@/components/ui/button";
 import type { ShareInfo } from "../../shared/protocol";
 import { avatar } from "../bitmap";
 import type { RoomClient } from "../room";
 import { useStats, type Stats } from "../stats";
 import type { Watcher } from "../watcher";
 
+const TILE = "tile relative min-h-0 overflow-hidden rounded-lg border bg-card [contain:strict]";
+const CENTER = "flex flex-col items-center justify-center gap-4 p-6 text-center";
+
 export function ClosedTile({ nick, onOpen }: { nick: string; onOpen(): void }) {
   return (
-    <section class="tile closed">
-      <img class="avatar big" src={avatar(nick)} alt="" />
+    <section class={`${TILE} ${CENTER}`}>
+      <img src={avatar(nick)} alt="" class="pixelated size-16 rounded-sm" />
       <p><b>{nick}</b> está compartilhando a tela</p>
-      <button class="primary" onClick={onOpen}>Assistir</button>
+      <Button onClick={onOpen}>Assistir</Button>
     </section>
   );
 }
@@ -20,16 +27,16 @@ export function OwnTile({ room, stats, onSettings }: { room: RoomClient; stats: 
   const viewers = room.viewers.value;
   const live = room.sharing.value === "live";
   return (
-    <section class="tile own">
-      <h2>{live ? "Você está compartilhando" : "Conectando sua transmissão…"}</h2>
+    <section class={`${TILE} ${CENTER}`}>
+      <h2 class="font-display text-3xl tracking-wide">{live ? "Você está compartilhando" : "Conectando sua transmissão…"}</h2>
       {live && (
-        <p>
+        <p class="max-w-md text-balance text-muted-foreground">
           {viewers.length
             ? `Assistindo agora: ${viewers.map((v) => v.nick).join(", ")}`
             : "Ninguém abriu sua tela ainda. A transmissão fica em espera e quase não gasta nada."}
         </p>
       )}
-      <button onClick={onSettings}>Mudar qualidade</button>
+      <Button variant="secondary" onClick={onSettings}><SlidersHorizontalIcon />Mudar qualidade</Button>
       {stats && <StatsPanel data={data} sending />}
     </section>
   );
@@ -68,50 +75,68 @@ export function WatchTile({ room, watcher, nick, share, stats }: {
     if (document.pictureInPictureElement === video.current) void document.exitPictureInPicture();
     else void video.current?.requestPictureInPicture().catch(() => {});
   };
+  const light = watcher.layer.value === "h";
 
   return (
-    <section class="tile watch" ref={tile} aria-label={`Tela de ${nick}`}>
-      <video ref={video} playsInline muted={muted} onDblClick={fullscreen} />
+    <section class={`${TILE} bg-black`} ref={tile} aria-label={`Tela de ${nick}`}>
+      <video ref={video} playsInline muted={muted} onDblClick={fullscreen} class="block size-full object-contain" />
       {status !== "playing" && (
-        <div class="cover">
+        <div class={`absolute inset-0 bg-card ${CENTER}`}>
           {status === "failed" ? (
             <>
-              <p role="alert">Não foi possível abrir a tela de {nick}. {watcher.error.value}</p>
-              <button class="primary" onClick={() => room.retry(watcher.peer)}>Tentar de novo</button>
+              <p role="alert" class="max-w-md text-balance">Não foi possível abrir a tela de {nick}. {watcher.error.value}</p>
+              <Button onClick={() => room.retry(watcher.peer)}>Tentar de novo</Button>
             </>
-          ) : <p>{share ? `Abrindo a tela de ${nick}…` : `${nick} parou de compartilhar. Esperando voltar…`}</p>}
+          ) : <p class="text-muted-foreground">{share ? `Abrindo a tela de ${nick}…` : `${nick} parou de compartilhar. Esperando voltar…`}</p>}
         </div>
       )}
       {stats && <StatsPanel data={data} />}
-      <div class="overlay">
-        <b>{nick}</b>
+      <div class="tile-controls absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/90 to-black/0 p-2 pt-8 transition-opacity">
+        <b class="mr-auto truncate px-1.5 text-sm">{nick}</b>
         {share?.light && (
-          <button aria-pressed={watcher.layer.value === "h"}
-            onClick={() => void watcher.setLayer(watcher.layer.value === "h" ? "f" : "h")}>Versão leve</button>
+          <Control label="Versão leve" pressed={light} onClick={() => void watcher.setLayer(light ? "f" : "h")}>
+            <FeatherIcon />
+          </Control>
         )}
-        {share?.audio && <button onClick={() => setMuted(!muted)}>{muted ? "Ativar som" : "Silenciar"}</button>}
-        {document.pictureInPictureEnabled && <button onClick={pip}>Janela flutuante</button>}
-        <button onClick={fullscreen}>Tela cheia</button>
-        <button onClick={() => room.unwatch(watcher.peer)}>Fechar</button>
+        {share?.audio && (
+          <Control label={muted ? "Ativar som" : "Silenciar"} onClick={() => setMuted(!muted)}>
+            {muted ? <VolumeXIcon /> : <Volume2Icon />}
+          </Control>
+        )}
+        {document.pictureInPictureEnabled && <Control label="Janela flutuante" onClick={pip}><PictureInPicture2Icon /></Control>}
+        <Control label="Tela cheia" onClick={fullscreen}><MaximizeIcon /></Control>
+        <Control label="Fechar" onClick={() => room.unwatch(watcher.peer)}><XIcon /></Control>
       </div>
     </section>
   );
 }
 
+function Control({ label, pressed, onClick, children }: {
+  label: string; pressed?: boolean; onClick(): void; children: preact.ComponentChildren;
+}) {
+  return (
+    <Button variant="ghost" size="icon" aria-label={label} title={label} aria-pressed={pressed} onClick={onClick}
+      className="hover:bg-white/15 aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+      {children}
+    </Button>
+  );
+}
+
 function StatsPanel({ data, sending }: { data: Stats | null; sending?: boolean }) {
-  if (!data) return <dl class="stats"><dt>Medindo…</dt></dl>;
-  const rows: [string, string][] = [
+  const rows: [string, string][] = !data ? [["Medindo…", ""]] : [
     ["Imagem", data.size ? `${data.size}, ${data.fps} fps` : "sem imagem"],
     [sending ? "Envio" : "Recepção", `${data.mbps.toFixed(1).replace(".", ",")} Mbps`],
     ["Codec", data.codec],
     [sending ? "Codificação" : "Decodificação",
       data.hardware === null ? data.engine || "não informado" : data.hardware ? "por hardware" : "por software"],
+    ...(data.rtt !== null ? [["Latência de rede", `${data.rtt} ms`] as [string, string]] : []),
+    ...(data.limited ? [["Limitado por", data.limited] as [string, string]] : []),
   ];
-  if (data.rtt !== null) rows.push(["Latência de rede", `${data.rtt} ms`]);
-  if (data.limited) rows.push(["Limitado por", data.limited]);
   return (
-    <dl class="stats">
-      {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+    <dl class="pointer-events-none absolute top-2 left-2 grid grid-cols-[auto_auto] gap-x-4 rounded-md bg-black/80 px-3 py-2 text-left text-xs tabular-nums">
+      {rows.map(([k, v]) => (
+        <div key={k} class="contents"><dt class="text-muted-foreground">{k}</dt><dd>{v}</dd></div>
+      ))}
     </dl>
   );
 }
