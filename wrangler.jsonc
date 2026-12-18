@@ -3,6 +3,8 @@
   "name": "3bmp",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "3bmp.afonsoschleder.com", "custom_domain": true }],
   "assets": {
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
