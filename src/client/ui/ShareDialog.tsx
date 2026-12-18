@@ -57,7 +57,7 @@ export function ShareDialog({ room, open, onOpenChange }: { room: RoomClient; op
           {!live && (
             <>
               <Check id="audio" checked={s.audio} onChange={(audio) => set({ audio })} label="Enviar o som"
-                hint="No Chrome e no Edge dá para enviar o som de uma aba. O som do sistema depende do computador." />
+                hint="No Chrome e no Edge. Escolha uma guia ou a tela inteira: janelas não enviam som." />
               <Collapsible className="grid gap-4">
                 <CollapsibleTrigger asChild>
                   <Button type="button" variant="ghost" className="group -ml-3 w-fit">

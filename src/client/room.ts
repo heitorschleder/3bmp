@@ -16,6 +16,8 @@ export class RoomClient {
   readonly status = signal<"joining" | "open" | "reconnecting" | "closed">("joining");
   readonly closedReason = signal("");
   readonly notice = signal("");
+  /** Aviso que não impede nada, como a tela ter saído sem som. */
+  readonly warning = signal("");
   readonly me = signal("");
   readonly peers = signal<Peer[]>([]);
   readonly watchers = signal<ReadonlyMap<string, Watcher>>(new Map());
@@ -73,7 +75,7 @@ export class RoomClient {
       if (this.status.value === "closed") return publisher.stop();
       this.publisher = publisher;
       if (settings.audio && !publisher.hasAudio) {
-        this.notice.value = "Compartilhando sem áudio: o navegador não liberou o som dessa tela.";
+        this.warning.value = noAudioTip(publisher.video.getSettings().displaySurface);
       }
     } catch (e) {
       this.sharing.value = "off";
@@ -247,4 +249,17 @@ export class RoomClient {
     console.error(what, e);
     this.notice.value = `${what}. ${e instanceof Error ? e.message : ""}`.trim();
   }
+}
+
+/** Por que a tela saiu sem som e o que fazer na próxima vez. */
+export function noAudioTip(surface: string | undefined, chromium = "userAgentData" in navigator) {
+  const start = "Sua tela está sendo transmitida, mas sem som";
+  if (!chromium) return `${start}: este navegador não envia o som da tela. Para ter som, use o Chrome ou o Edge.`;
+  if (surface === "window") {
+    return `${start}: janelas não enviam som. Para ter som, escolha a guia (se o jogo roda no navegador) ou a tela inteira, com "Compartilhar áudio do sistema" ligado.`;
+  }
+  if (surface === "monitor") {
+    return `${start}. Na próxima vez, ligue "Compartilhar áudio do sistema" no seletor. Se a opção não aparecer, o sistema não libera esse som: compartilhe a guia.`;
+  }
+  return `${start}. Na próxima vez, ligue "Compartilhar áudio da guia" no seletor.`;
 }

@@ -1,5 +1,5 @@
 import {
-  FeatherIcon, MaximizeIcon, PictureInPicture2Icon, SlidersHorizontalIcon, Volume2Icon, VolumeXIcon, XIcon,
+  FeatherIcon, MaximizeIcon, PictureInPicture2Icon, SlidersHorizontalIcon, Volume1Icon, Volume2Icon, VolumeXIcon, XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,7 @@ export function WatchTile({ room, watcher, nick, share, stats }: {
   const tile = useRef<HTMLElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(() => storedVolume(nick));
   const stream = watcher.stream.value;
   const status = watcher.status.value;
   const data = useStats(() => watcher.pc, stats);
@@ -65,6 +66,22 @@ export function WatchTile({ room, watcher, nick, share, stats }: {
       void el.play().catch(() => {});
     });
   }, [stream]);
+
+  useEffect(() => {
+    if (video.current) video.current.volume = volume;
+  }, [volume, stream]);
+
+  const changeVolume = (v: number) => {
+    setVolume(v);
+    setMuted(v === 0);
+    if (v > 0) localStorage.setItem(`volume:${nick}`, String(v));
+  };
+  const silent = muted || volume === 0;
+  const toggleMute = () => {
+    // Voltar do zero pelo botão devolve um volume audível.
+    if (silent && volume === 0) changeVolume(storedVolume(nick) || 1);
+    else setMuted(!muted);
+  };
 
   const fullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -99,9 +116,15 @@ export function WatchTile({ room, watcher, nick, share, stats }: {
           </Control>
         )}
         {share?.audio && (
-          <Control label={muted ? "Ativar som" : "Silenciar"} onClick={() => setMuted(!muted)}>
-            {muted ? <VolumeXIcon /> : <Volume2Icon />}
-          </Control>
+          <div class="flex items-center">
+            <Control label={silent ? "Ativar som" : "Silenciar"} onClick={toggleMute}>
+              {silent ? <VolumeXIcon /> : volume < 0.5 ? <Volume1Icon /> : <Volume2Icon />}
+            </Control>
+            <input type="range" min={0} max={1} step={0.05} value={silent ? 0 : volume}
+              aria-label={`Volume de ${nick}`} aria-valuetext={`${Math.round((silent ? 0 : volume) * 100)}%`}
+              onInput={(e) => changeVolume(Number(e.currentTarget.value))}
+              class="mr-1 h-1.5 w-16 cursor-pointer accent-primary sm:w-24" />
+          </div>
         )}
         {document.pictureInPictureEnabled && <Control label="Janela flutuante" onClick={pip}><PictureInPicture2Icon /></Control>}
         <Control label="Tela cheia" onClick={fullscreen}><MaximizeIcon /></Control>
@@ -109,6 +132,12 @@ export function WatchTile({ room, watcher, nick, share, stats }: {
       </div>
     </section>
   );
+}
+
+/** Volume escolhido da última vez para essa pessoa. */
+function storedVolume(nick: string) {
+  const v = Number(localStorage.getItem(`volume:${nick}`) ?? 1);
+  return Number.isFinite(v) && v > 0 && v <= 1 ? v : 1;
 }
 
 function Control({ label, pressed, onClick, children }: {

@@ -46,6 +46,13 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
     room.notice.value = "";
   }, [notice]);
 
+  const warning = room.warning.value;
+  useEffect(() => {
+    if (!warning) return;
+    toast.warning(warning, { duration: 12_000 });
+    room.warning.value = "";
+  }, [warning]);
+
   useEffect(() => {
     if (status === "reconnecting") toast.loading("A conexão caiu. Reconectando…", { id: "conn", duration: Infinity });
     else toast.dismiss("conn");

@@ -179,6 +179,15 @@ try {
     const r = rows.find((x: any) => x.type === "inbound-rtp" && x.kind === "audio");
     return { packets: r?.packetsReceived ?? 0, fmtp: rows.find((c: any) => c.id === r?.codecId)?.sdpFmtpLine ?? "" };
   }), (a) => a.packets > 20 && a.fmtp.includes("stereo=1"));
+  const volume = beto.getByLabel("Volume de Ana");
+  await volume.fill("0.3");
+  await until("volume aplicado ao vídeo", () => beto.evaluate(() => document.querySelector("video")!.volume), (v) => Math.abs(v - 0.3) < 0.01);
+  await volume.fill("0");
+  await beto.getByRole("button", { name: "Ativar som" }).click();
+  await until("ativar som volta ao último volume", () => beto.evaluate(() => {
+    const v = document.querySelector("video")!;
+    return { volume: v.volume, muted: v.muted };
+  }), (v) => !v.muted && Math.abs(v.volume - 0.3) < 0.01);
   const layer = (s: Awaited<ReturnType<typeof sent>>, rid: string) => s.find((x) => x.rid === rid);
   await until("versão leve não é codificada à toa", () => sent(ana), (s) => layer(s, "h")?.active === false);
   await beto.getByRole("button", { name: "Versão leve" }).click();
