@@ -1,11 +1,18 @@
 import { CLOSE_BAD_LINK, ROOM_ID } from "../shared/protocol";
 import { createRoomId, isRoomId, same, type Keys } from "./access";
 import type { Room } from "./room";
+import { usage, type Usage } from "./usage";
 
 export { Room } from "./room";
+export { Usage } from "./usage";
 
 export interface Env {
   ROOMS: DurableObjectNamespace<Room>;
+  USAGE: DurableObjectNamespace<Usage>;
+  /** Teto mensal de tráfego de vídeo, em GB. A franquia grátis da Cloudflare é 1000. */
+  USAGE_LIMIT_GB?: string;
+  /** Dia do mês (1 a 28) em que o ciclo de cobrança da conta recomeça. */
+  USAGE_RESET_DAY?: string;
   CREATE_LIMIT: RateLimit;
   MAX_PEERS: string;
   ROOM_PASSWORD?: string;
@@ -31,6 +38,7 @@ export default {
     }
     const keys = { password, secret };
     if (url.pathname === "/api/rooms" && request.method === "POST") return create(request, env, keys);
+    if (url.pathname === "/api/usage" && request.method === "GET") return Response.json(await usage(env).status());
 
     const id = url.pathname.match(/^\/api\/rooms\/([^/]+)$/)?.[1];
     if (!id || !ROOM_ID.test(id)) return fail(404, "Não encontrado.");

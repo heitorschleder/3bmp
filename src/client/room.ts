@@ -1,5 +1,5 @@
 import { batch, computed, signal } from "@preact/signals";
-import { CLOSE_BAD_LINK, CLOSE_FULL, CLOSE_REPLACED, type IceServer, type Layer, type Peer, type ServerMessage } from "../shared/protocol";
+import { CLOSE_BAD_LINK, CLOSE_FULL, CLOSE_REPLACED, type IceServer, type Layer, type Peer, type ServerMessage, type UsageStatus } from "../shared/protocol";
 import { Publisher } from "./publisher";
 import type { Settings } from "./quality";
 import { Socket } from "./socket";
@@ -9,6 +9,8 @@ import { Watcher } from "./watcher";
 const GONE_GRACE = 20_000;
 /** Aba escondida por mais que isso deixa de receber telas sem áudio. */
 const HIDDEN_GRACE = 10_000;
+/** De quanto em quanto tempo o navegador informa à sala o vídeo que recebeu (o teste encurta). */
+const METER_EVERY = (globalThis as { meterEvery?: number }).meterEvery ?? 60_000;
 
 export class RoomClient {
   readonly status = signal<"joining" | "open" | "reconnecting" | "closed">("joining");
@@ -20,6 +22,8 @@ export class RoomClient {
   readonly sharing = signal<"off" | "starting" | "live">("off");
   /** Quem está vendo a minha tela. */
   readonly viewers = computed(() => this.peers.value.filter((p) => this.me.value in p.watching));
+  /** Tráfego do mês na franquia da Cloudflare. */
+  readonly usage = signal<UsageStatus | null>(null);
   publisher: Publisher | null = null;
 
   private iceServers: IceServer[] = [];
@@ -27,6 +31,9 @@ export class RoomClient {
   private hiddenTimer = 0;
   private suspended = false;
   private socket: Socket;
+  private meterTimer: number;
+  private counted = new WeakMap<RTCPeerConnection, number>();
+  private unreported = 0;
 
   constructor(readonly id: string, readonly nick: string) {
     const token = crypto.randomUUID();
@@ -36,10 +43,12 @@ export class RoomClient {
       closed: (code) => this.disconnected(code),
     });
     document.addEventListener("visibilitychange", this.visibility);
+    this.meterTimer = window.setInterval(() => void this.meter(), METER_EVERY);
   }
 
   leave() {
     document.removeEventListener("visibilitychange", this.visibility);
+    clearInterval(this.meterTimer);
     clearTimeout(this.hiddenTimer);
     this.gone.forEach(clearTimeout);
     this.watchers.value.forEach((w) => w.release());
@@ -140,6 +149,7 @@ export class RoomClient {
     if (msg.t === "welcome") {
       batch(() => {
         this.iceServers = msg.iceServers;
+        this.usage.value = msg.usage;
         this.me.value = msg.id;
         this.status.value = "open";
       });
@@ -184,6 +194,36 @@ export class RoomClient {
         w.status.value = "connecting";
         this.gone.set(peer, window.setTimeout(() => this.unwatch(peer), GONE_GRACE));
       }
+    }
+  }
+
+  /**
+   * Soma o que chegou por cada tela aberta desde a última leitura e informa a
+   * sala, que mantém o total do mês. Se a sala estiver fora do ar, o valor
+   * espera o próximo relatório.
+   */
+  private async meter() {
+    for (const w of this.watchers.value.values()) {
+      const pc = w.pc;
+      if (!pc) continue;
+      let total = 0;
+      try {
+        for (const r of (await pc.getStats()).values()) {
+          if (r.type === "inbound-rtp") total += (r.bytesReceived ?? 0) + (r.headerBytesReceived ?? 0);
+        }
+      } catch {
+        continue;
+      }
+      this.unreported += Math.max(0, total - (this.counted.get(pc) ?? 0));
+      this.counted.set(pc, total);
+    }
+    if (!this.unreported || this.status.value !== "open") return;
+    const bytes = this.unreported;
+    try {
+      this.usage.value = await this.socket.request("usage", { bytes });
+      this.unreported -= bytes;
+    } catch {
+      // Fica para o próximo relatório.
     }
   }
 

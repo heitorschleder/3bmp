@@ -9,9 +9,19 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "USAGE", "class_name": "Usage" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room"] },
+    { "tag": "v2", "new_sqlite_classes": ["Usage"] }
+  ],
   "ratelimits": [{ "name": "CREATE_LIMIT", "namespace_id": "3001", "simple": { "limit": 10, "period": 60 } }],
-  "vars": { "MAX_PEERS": "20" },
+  // USAGE_LIMIT_GB: teto de tráfego por mês (a franquia grátis é 1000 GB).
+  // USAGE_RESET_DAY: dia em que o ciclo de cobrança da conta recomeça.
+  "vars": { "MAX_PEERS": "20", "USAGE_LIMIT_GB": "900", "USAGE_RESET_DAY": "1" },
   "observability": { "enabled": true }
 }

@@ -40,6 +40,12 @@ O vídeo conta na franquia da sua conta (1.000 GB por mês, depois US$ 0,05 por 
 
 O limite por sala é `MAX_PEERS`, no `wrangler.jsonc`.
 
+### Teto mensal de tráfego
+
+Para não sair da franquia grátis, o 3BMP soma o vídeo que cada navegador recebe e, ao chegar em `USAGE_LIMIT_GB` (900 por padrão), recusa novas transmissões e novas telas abertas até o ciclo virar. Quem já está assistindo continua. O total aparece no rodapé com **Estatísticas** ligado (e sempre, depois de 80%) e em `/api/usage`.
+
+A conta é feita pelos navegadores, com 10% a mais para cobrir o que eles não veem. É uma estimativa, não a fatura: confira o uso real no painel da Cloudflare, em **Realtime**. Se o ciclo de cobrança da sua conta não começa no dia 1, ajuste `USAGE_RESET_DAY` no `wrangler.jsonc`.
+
 ## Como funciona
 
 ```

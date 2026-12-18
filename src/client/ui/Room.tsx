@@ -37,6 +37,8 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
   const peers = room.peers.value;
   const watchers = room.watchers.value;
   const sharing = room.sharing.value;
+  const usage = room.usage.value;
+  const showUsage = usage && (stats || usage.used >= usage.limit * 0.8);
 
   useEffect(() => {
     if (!notice) return;
@@ -112,6 +114,7 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
         </ul>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 max-sm:w-full max-sm:[&>*]:flex-1">
+          {showUsage && <UsageMeter {...usage} />}
           <Button variant="ghost" onClick={copy}><LinkIcon />Copiar link</Button>
           <Button variant="ghost" aria-pressed={stats} onClick={() => setStats(!stats)} className="aria-pressed:bg-accent">
             <ActivityIcon />Estatísticas
@@ -126,5 +129,19 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
 
       {Dialog && <Dialog room={room} open={dialog} onOpenChange={setDialog} />}
     </div>
+  );
+}
+
+const gb = (bytes: number) => (bytes / 1e9).toLocaleString("pt-BR", { maximumFractionDigits: bytes < 1e10 ? 1 : 0 });
+
+/** Quanto da franquia mensal já foi usado. Aparece com as estatísticas ou quando passa de 80%. */
+function UsageMeter({ used, limit, resets }: { used: number; limit: number; resets: string }) {
+  const [, month, day] = resets.split("-");
+  const over = used >= limit;
+  return (
+    <span class={`px-2 text-sm ${over ? "text-destructive" : "text-muted-foreground"}`}
+      title={`Volta a zero em ${day}/${month}`}>
+      {over ? "Limite do mês atingido" : `Tráfego do mês: ${gb(used)} de ${gb(limit)} GB`}
+    </span>
   );
 }

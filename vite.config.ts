@@ -49,12 +49,18 @@ export default defineConfig(({ mode }) => {
               DEV_ROOM_PASSWORD: LOCAL_PASSWORD,
               REALTIME_APP_ID: "local",
               REALTIME_APP_SECRET: "local",
+              ...(process.env.USAGE_LIMIT_GB && { USAGE_LIMIT_GB: process.env.USAGE_LIMIT_GB }),
             },
           },
         }),
         // O teste ponta a ponta com a Cloudflare usa uma senha própria, sem precisar da sua.
         ...(!local && process.env.E2E_ROOM_PASSWORD && {
-          config: { vars: { DEV_ROOM_PASSWORD: process.env.E2E_ROOM_PASSWORD } },
+          config: {
+            vars: {
+              DEV_ROOM_PASSWORD: process.env.E2E_ROOM_PASSWORD,
+              ...(process.env.USAGE_LIMIT_GB && { USAGE_LIMIT_GB: process.env.USAGE_LIMIT_GB }),
+            },
+          },
         }),
       }),
     ],

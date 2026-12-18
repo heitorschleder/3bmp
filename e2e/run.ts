@@ -34,6 +34,7 @@ async function person(nick: string, url: string): Promise<Page> {
     const w = window as any;
     w.sockets = [];
     w.pcs = [];
+    w.meterEvery = 2000;
     w.WebSocket = class extends WebSocket { constructor(u: string | URL) { super(u); w.sockets.push(this); } };
     w.RTCPeerConnection = class extends RTCPeerConnection { constructor(c?: RTCConfiguration) { super(c); w.pcs.push(this); } };
   });
@@ -170,6 +171,9 @@ try {
   await beto.getByRole("button", { name: "Assistir" }).click();
   await playing("Beto", beto, 600);
   await beto.getByRole("button", { name: "Silenciar" }).waitFor({ state: "attached" });
+  const usage = () => fetch(`${base}/api/usage`).then((r) => r.json() as Promise<{ used: number; limit: number }>);
+  const usedBefore = (await usage()).used;
+  await until("tráfego do mês soma o que Beto recebe", usage, (u) => u.used > usedBefore + 100_000 && u.limit === 900e9);
   await until("som chega para Beto", () => beto.evaluate(async () => {
     const rows = [...(await (window as any).pcs.at(-1).getStats()).values()];
     const r = rows.find((x: any) => x.type === "inbound-rtp" && x.kind === "audio");
@@ -214,6 +218,25 @@ try {
     }, (r) => done(r.statusCode)).on("upgrade", () => done(101)).on("error", fail));
   assert.notEqual(foreign, 101, "outro site não abre a sala");
   console.log("  ok  nickname vazio, sala cheia e origem externa recusados", foreign);
+
+  console.log("Limite mensal");
+  // Outro servidor, com o teto em zero: ninguém começa a transmitir.
+  process.env.SFU_PORT = "8792";
+  process.env.USAGE_LIMIT_GB = "0";
+  process.env.DEV_ROOM_PASSWORD = password;
+  const capped = await createServer({ mode: "offline", server: { port: 5398, strictPort: true }, logLevel: "warn" });
+  await capped.listen();
+  try {
+    const dani = await person("Dani", "http://localhost:5398");
+    await dani.getByText("Limite do mês atingido").waitFor();
+    await dani.getByRole("button", { name: "Compartilhar tela" }).click();
+    await dani.getByRole("button", { name: "Escolher tela" }).click();
+    await dani.getByText("O limite de tráfego do mês acabou").waitFor({ timeout: 20_000 });
+    await dani.getByRole("button", { name: "Compartilhar tela" }).waitFor();
+    console.log("  ok  com o teto atingido, compartilhar é recusado com aviso");
+  } finally {
+    await capped.close();
+  }
 
   assert.deepEqual(problems, [], "erros de JavaScript nas páginas");
   console.log("\nTudo certo.");

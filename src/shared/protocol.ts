@@ -28,6 +28,15 @@ export interface Requests {
   answer: { in: { peer: string; sdp: string }; out: {} };
   layer: { in: { peer: string; layer: Layer }; out: {} };
   unwatch: { in: { peer: string }; out: {} };
+  /** Bytes de vídeo recebidos desde o último relatório; devolve o total do mês. */
+  usage: { in: { bytes: number }; out: UsageStatus };
+}
+
+/** Tráfego do mês em bytes. `resets` é a data (AAAA-MM-DD, UTC) em que volta a zero. */
+export interface UsageStatus {
+  used: number;
+  limit: number;
+  resets: string;
 }
 export type Op = keyof Requests;
 
@@ -36,7 +45,7 @@ export type ClientMessage =
   | { [K in Op]: { t: "req"; n: number; op: K; args: Requests[K]["in"] } }[Op];
 
 export type ServerMessage =
-  | { t: "welcome"; id: string; iceServers: IceServer[] }
+  | { t: "welcome"; id: string; iceServers: IceServer[]; usage: UsageStatus }
   | { t: "state"; peers: Peer[] }
   | { t: "res"; n: number; data: unknown }
   | { t: "err"; n: number; error: string };

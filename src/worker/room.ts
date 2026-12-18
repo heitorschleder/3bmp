@@ -5,6 +5,7 @@ import {
 } from "../shared/protocol";
 import type { Env } from "./index";
 import { Sfu } from "./sfu";
+import { usage } from "./usage";
 
 interface Share extends ShareInfo { session: string; live: boolean }
 interface Watch { session: string; mid: string; share: string; layer: Layer }
@@ -78,7 +79,8 @@ export class Room extends DurableObject<Env> {
     }
     ws.serializeAttachment({ id, nick, share: null, watches: {} } satisfies Member);
     this.broadcast();
-    send(ws, { t: "welcome", id, iceServers: await this.sfu.iceServers() });
+    const [iceServers, status] = await Promise.all([this.sfu.iceServers(), usage(this.env).status()]);
+    send(ws, { t: "welcome", id, iceServers, usage: status });
   }
 
   private leave(ws: WebSocket) {
@@ -90,6 +92,7 @@ export class Room extends DurableObject<Env> {
   private handlers: { [K in Op]: (ws: WebSocket, args: Requests[K]["in"]) => Promise<Requests[K]["out"]> } = {
     publish: async (ws, { sdp, video, audio, light }) => {
       if (!str(sdp) || !str(video) || (audio !== null && !str(audio))) throw new Error("Pedido inválido");
+      await this.withinLimit();
       const tracks = [{ mid: video, trackName: "video" }];
       if (audio !== null) tracks.push({ mid: audio, trackName: "audio" });
       const res = await this.sfu.publish(sdp, tracks);
@@ -124,6 +127,7 @@ export class Room extends DurableObject<Env> {
       if (!(peer in known) && Object.keys(known).length >= MAX_WATCHES) {
         throw new Error("Limite de telas abertas atingido");
       }
+      await this.withinLimit();
       const names = share.audio ? ["video", "audio"] : ["video"];
       const { sdp, session, mid } = await this.sfu.pull(share.session, names, share.light ? layer : null);
       update(ws, (m) => { m.watches[peer] = { session, mid, share: share.id, layer }; });
@@ -152,7 +156,20 @@ export class Room extends DurableObject<Env> {
       this.broadcast();
       return {};
     },
+
+    usage: async (_ws, { bytes }) => {
+      if (typeof bytes !== "number" || !(bytes >= 0)) throw new Error("Pedido inválido");
+      return bytes > 0 ? usage(this.env).add(bytes) : usage(this.env).status();
+    },
   };
+
+  /** Passou do teto do mês: ninguém começa a transmitir ou assistir até o ciclo virar. */
+  private async withinLimit() {
+    const { used, limit, resets } = await usage(this.env).status();
+    if (used < limit) return;
+    const [, month, day] = resets.split("-");
+    throw new Error(`O limite de tráfego do mês acabou. Volta a funcionar em ${day}/${month}.`);
+  }
 
   private liveShare(peer: string) {
     const share = this.members().find(([, m]) => m.id === peer)?.[1].share;
