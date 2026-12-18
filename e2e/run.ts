@@ -10,9 +10,13 @@ import { createServer } from "vite";
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
+// Com E2E_SFU=cloudflare o vídeo passa pela Cloudflare de verdade (precisa do .dev.vars).
+const cloud = process.env.E2E_SFU === "cloudflare";
+const password = cloud ? crypto.randomUUID() : "3bmp";
+process.env.E2E_ROOM_PASSWORD = password;
 // Portas próprias, para o teste rodar mesmo com o `npm run dev` aberto.
 process.env.SFU_PORT = "8791";
-const server = await createServer({ mode: "offline", server: { port: 5397, strictPort: true }, logLevel: "warn" });
+const server = await createServer({ mode: cloud ? "development" : "offline", server: { port: 5397, strictPort: true }, logLevel: "warn" });
 await server.listen();
 const base = "http://localhost:5397";
 const browser = await chromium.launch({
@@ -35,13 +39,13 @@ async function person(nick: string, url: string): Promise<Page> {
   });
   await page.goto(url);
   await page.getByLabel("Nickname").fill(nick);
-  const password = page.getByLabel("Senha para criar salas");
-  if (await password.count()) {
-    await password.fill("errada");
+  const field = page.getByLabel("Senha para criar salas");
+  if (await field.count()) {
+    await field.fill("errada");
     await page.locator("form button").click();
     await page.getByText("Senha incorreta").waitFor();
     if (shots) await page.screenshot({ path: `${shots}/1-entrada.png` });
-    await password.fill("3bmp");
+    await field.fill(password);
   }
   await page.locator("form button").click();
   await page.getByRole("list", { name: /na sala/ }).getByRole("listitem").filter({ hasText: `${nick} (você)` }).waitFor();
@@ -115,6 +119,12 @@ try {
   };
   await share(false);
   await beto.getByRole("button", { name: "Assistir" }).waitFor();
+  const offered = await ana.evaluate(() => {
+    const pc = (window as any).pcs.at(-1) as RTCPeerConnection;
+    const fmtp = (sdp = "") => sdp.split("\r\n").filter((l) => /^a=(rtpmap|fmtp):\d+ (H264|profile|level-asym)/i.test(l) || /^a=rtpmap:\d+ (H264|VP9|AV1|VP8)/.test(l));
+    return { oferta: fmtp(pc.localDescription?.sdp).slice(0, 8), resposta: fmtp(pc.remoteDescription?.sdp) };
+  });
+  console.log("      codecs:", JSON.stringify(offered, null, 1));
   await until("sem espectadores, o encoder fica em espera", () => sent(ana), (s) => s[0]!.width > 0 && s[0]!.fps <= 2 && s[0]!.width < 400);
   if (shots) await ana.screenshot({ path: `${shots}/4-transmitindo.png` });
 
@@ -169,15 +179,15 @@ try {
   await until("versão leve não é codificada à toa", () => sent(ana), (s) => layer(s, "h")?.active === false);
   await beto.getByRole("button", { name: "Versão leve" }).click();
   await until("versão leve ligada", () => sent(ana), (s) => layer(s, "h")?.active === true && layer(s, "h")!.fps > 5);
-  await until("Beto recebe metade da resolução", () => video(beto), (v) => v.width > 0 && v.width <= 960);
+  await until("Beto recebe metade da resolução", () => video(beto), (v) => v.width > 400 && v.width <= 960);
 
   console.log("Saída");
   await ana.getByRole("button", { name: "Sair" }).click();
   await until("Ana saiu da lista", () => beto.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 2);
 
   console.log("Proteções");
-  const codes = await beto.evaluate(async () => {
-    const { id } = await (await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ password: "3bmp" }) })).json();
+  const codes = await beto.evaluate(async (pw) => {
+    const { id } = await (await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ password: pw }) })).json();
     const join = (nick: string) => new Promise<number>((done) => {
       const ws = new WebSocket(`ws://${location.host}/api/rooms/${id}`);
       ws.onopen = () => ws.send(JSON.stringify({ t: "hello", nick, token: crypto.randomUUID() }));
@@ -187,7 +197,7 @@ try {
     const out = [await join("   ")];
     for (let i = 0; i < 21; i++) out.push(await join(`p${i}`));
     return out;
-  });
+  }, password);
   assert.equal(codes[0], 4003, "nickname vazio é recusado");
   assert.deepEqual(codes.slice(1, 21), Array(20).fill(0), "20 pessoas entram");
   assert.equal(codes[21], 4002, "a 21ª encontra a sala cheia");

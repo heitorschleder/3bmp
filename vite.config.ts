@@ -46,11 +46,15 @@ export default defineConfig(({ mode }) => {
           config: {
             vars: {
               SFU_URL: `http://127.0.0.1:${SFU_PORT}/v1`,
-              ROOM_PASSWORD: LOCAL_PASSWORD,
+              DEV_ROOM_PASSWORD: LOCAL_PASSWORD,
               REALTIME_APP_ID: "local",
               REALTIME_APP_SECRET: "local",
             },
           },
+        }),
+        // O teste ponta a ponta com a Cloudflare usa uma senha própria, sem precisar da sua.
+        ...(!local && process.env.E2E_ROOM_PASSWORD && {
+          config: { vars: { DEV_ROOM_PASSWORD: process.env.E2E_ROOM_PASSWORD } },
         }),
       }),
     ],

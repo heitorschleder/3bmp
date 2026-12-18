@@ -14,7 +14,8 @@
     "deploy": "npm run build && wrangler deploy",
     "typecheck": "tsc && tsc -p src/worker",
     "test": "vitest run",
-    "test:e2e": "node e2e/run.ts"
+    "test:e2e": "node e2e/run.ts",
+    "test:e2e:cloudflare": "E2E_SFU=cloudflare node e2e/run.ts"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.1",

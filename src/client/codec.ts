@@ -1,7 +1,8 @@
 import { PRESETS, type CodecName, type Settings } from "./quality";
 
 const CONTENT_TYPES: [CodecName, string][] = [
-  ["H264", "video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640034"],
+  // O perfil que o SFU da Cloudflare aceita: perguntar pelo High daria uma resposta que não vale lá.
+  ["H264", "video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f"],
   ["VP9", "video/VP9"],
   ["AV1", "video/AV1"],
 ];

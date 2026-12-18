@@ -30,9 +30,9 @@ describe("orderCodecs", () => {
     { mimeType: "video/VP9", sdpFmtpLine: "profile-id=2" },
     { mimeType: "video/VP9", sdpFmtpLine: "profile-id=0" },
   ];
-  it("prefere H.264 com packetization-mode=1 e o maior nível, sem perder nenhum codec", () => {
+  it("prefere o H.264 Constrained Baseline com packetization-mode=1, sem perder nenhum codec", () => {
     const out = orderCodecs(codecs, "H264");
-    expect(out.slice(0, 3)).toEqual([codecs[4], codecs[3], codecs[2]]);
+    expect(out.slice(0, 3)).toEqual([codecs[3], codecs[4], codecs[2]]);
     expect(out).toHaveLength(codecs.length);
   });
   it("prefere o perfil 0 do VP9", () => {

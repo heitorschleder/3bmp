@@ -9,6 +9,8 @@ export interface Env {
   CREATE_LIMIT: RateLimit;
   MAX_PEERS: string;
   ROOM_PASSWORD?: string;
+  /** Só em desenvolvimento e testes: substitui a ROOM_PASSWORD. Nunca é definida no deploy. */
+  DEV_ROOM_PASSWORD?: string;
   REALTIME_APP_ID?: string;
   REALTIME_APP_SECRET?: string;
   TURN_KEY_ID?: string;
@@ -20,7 +22,8 @@ export interface Env {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const { ROOM_PASSWORD: password, REALTIME_APP_SECRET: secret } = env;
+    const password = env.DEV_ROOM_PASSWORD || env.ROOM_PASSWORD;
+    const secret = env.REALTIME_APP_SECRET;
     // Sem senha configurada ninguém entra: melhor que publicar aberto sem querer.
     if (!password || !secret) {
       console.error("Faltam ROOM_PASSWORD ou REALTIME_APP_SECRET");

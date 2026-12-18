@@ -81,9 +81,10 @@ export function orderCodecs<T extends { mimeType: string; sdpFmtpLine?: string }
     if (c.mimeType.toLowerCase() !== `video/${first.toLowerCase()}`) return 0;
     const fmtp = c.sdpFmtpLine ?? "";
     if (first === "H264") {
-      // Nível maior permite resoluções maiores; packetization-mode=1 é o modo eficiente.
-      const level = parseInt(fmtp.match(/profile-level-id=[0-9a-f]{4}([0-9a-f]{2})/i)?.[1] ?? "0", 16);
-      return 1 + level + (fmtp.includes("packetization-mode=1") ? 1000 : 0);
+      // O SFU da Cloudflare só aceita o perfil Constrained Baseline (42e0..). Ele vem primeiro para
+      // o desenvolvimento local negociar o mesmo que a produção; os outros ficam de reserva.
+      const profile = fmtp.match(/profile-level-id=([0-9a-f]{4})/i)?.[1]?.toLowerCase();
+      return 1 + (profile === "42e0" ? 100 : 0) + (fmtp.includes("packetization-mode=1") ? 1000 : 0);
     }
     // Perfil 0 de VP9/AV1 (8 bits) é o que tem aceleração na maioria das placas.
     return /profile(-id)?=[1-9]/.test(fmtp) ? 1 : 2;

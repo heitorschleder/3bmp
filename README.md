@@ -55,7 +55,7 @@ Os componentes do shadcn/ui (`src/client/components/ui`) rodam no Preact pela ca
 
 O que mantém o consumo baixo:
 
-- **Codec por hardware.** O modo automático pergunta ao navegador qual codec a máquina codifica por hardware. Em H.264 o perfil High vem primeiro: no Mac, o Chrome só usa hardware com ele.
+- **Codec por hardware quando existe.** O modo automático pergunta ao navegador qual codec a máquina codifica por hardware e, sem nenhum, usa H.264, o mais leve por software. O SFU da Cloudflare só aceita H.264 no perfil Constrained Baseline, e o Chrome no Mac só usa hardware no perfil High. Por isso, no Mac, quem transmite codifica por software.
 - **Espera.** Sem espectadores, o envio cai para 1 fps em miniatura. Não para de vez porque o SFU descarta tracks que ficam 30 s sem pacotes.
 - **Só o que está aberto.** Cada pessoa recebe apenas as telas que abriu. Com a aba escondida por 10 s, telas sem som são pausadas.
 - **Versão leve sob demanda.** A segunda resolução só é codificada enquanto alguém a usa.

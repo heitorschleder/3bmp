@@ -46,6 +46,7 @@ export class Watcher {
   /** Solta a conexão sem avisar a sala (ela já sabe ou caiu). */
   release() {
     this.run++;
+    this.layerTimers.forEach(clearTimeout);
     this.shareId = "";
     clearTimeout(this.timer);
     this.pc?.close();
@@ -59,9 +60,27 @@ export class Watcher {
     if (!this.pc) return;
     try {
       await this.request("layer", { peer: this.peer, layer });
+      this.confirmLayer();
     } catch {
       this.layer.value = before;
     }
+  }
+
+  private layerTimers: number[] = [];
+
+  /**
+   * A versão leve só é codificada depois que alguém a pede. Se o pedido chega
+   * antes dela existir, o SFU cai para a cheia e não volta sozinho: repetir o
+   * pedido quando ela já está chegando resolve.
+   */
+  private confirmLayer() {
+    this.layerTimers.forEach(clearTimeout);
+    const pc = this.pc;
+    const layer = this.layer.value;
+    this.layerTimers = [1500, 4000].map((ms) => window.setTimeout(() => {
+      if (this.pc !== pc || this.layer.value !== layer) return;
+      void this.request("layer", { peer: this.peer, layer }).catch(() => {});
+    }, ms));
   }
 
   private async connect() {
@@ -84,6 +103,7 @@ export class Watcher {
       if (run !== this.run) return;
       this.stream.value = stream;
       this.status.value = "playing";
+      if (this.layer.value === "h") this.confirmLayer();
       this.attempt = 0;
       pc.addEventListener("connectionstatechange", () => {
         if (pc.connectionState === "failed" && run === this.run) this.retry("A conexão de vídeo caiu");
