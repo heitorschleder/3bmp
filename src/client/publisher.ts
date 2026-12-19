@@ -52,8 +52,9 @@ export class Publisher {
           audio: settings.audio && !fromDevice
             ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
             : false,
-          // Dicas para o seletor do navegador; quem não conhece ignora.
-          ...{ systemAudio: "include", surfaceSwitching: "include", selfBrowserSurface: "exclude" },
+          // Dicas para o seletor do navegador; quem não conhece ignora. Com `windowAudio: "window"`, escolher
+          // a janela de um jogo manda só o som do jogo, sem passar pelo som do sistema (nem pelo Discord).
+          ...{ systemAudio: "include", windowAudio: "window", surfaceSwitching: "include", selfBrowserSurface: "exclude" },
         });
       if (settings.plainAudio) await stream.getVideoTracks()[0]?.applyConstraints(captureConstraints(settings)).catch(() => {});
     } catch (e) {
