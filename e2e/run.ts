@@ -237,7 +237,7 @@ try {
   if (await allow.isVisible()) await allow.click();
   const picker = ana.getByLabel("De onde vem o som");
   await until("entradas listadas", () => picker.locator("option").count(), (n) => n > 1);
-  await picker.selectOption({ label: "Fake Audio Input 1" });
+  await picker.selectOption({ label: "Fake Audio Input 1: microfone, envia a sua voz" });
   await ana.getByRole("button", { name: "Escolher tela" }).click();
   await ana.getByText("Você está compartilhando").waitFor({ timeout: 20_000 });
   await beto.getByRole("button", { name: "Assistir" }).click();

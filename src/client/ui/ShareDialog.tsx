@@ -107,6 +107,8 @@ function AudioSource({ value, onChange }: { value: string; onChange(v: string): 
     const all = await navigator.mediaDevices.enumerateDevices();
     // Sem permissão o navegador esconde os nomes; nesse caso a lista não serve.
     const named = all.filter((d) => d.kind === "audioinput" && d.label && d.deviceId !== "default" && d.deviceId !== "communications");
+    // Entradas que trazem o som do computador primeiro; microfones por último.
+    named.sort((a, b) => Number(isLoopback(b.label)) - Number(isLoopback(a.label)));
     setInputs(named);
     return named;
   };
@@ -133,7 +135,11 @@ function AudioSource({ value, onChange }: { value: string; onChange(v: string): 
       <NativeSelect id="audio-source" value={value} className="w-full"
         onChange={(e) => onChange(e.currentTarget.value)}>
         <NativeSelectOption value="">Da guia ou da tela que eu escolher</NativeSelectOption>
-        {inputs.map((d) => <NativeSelectOption key={d.deviceId} value={d.deviceId}>{d.label}</NativeSelectOption>)}
+        {inputs.map((d) => (
+          <NativeSelectOption key={d.deviceId} value={d.deviceId}>
+            {isLoopback(d.label) ? `${d.label}: som do computador` : `${d.label}: microfone, envia a sua voz`}
+          </NativeSelectOption>
+        ))}
         {!known && <NativeSelectOption value={value}>Entrada escolhida antes</NativeSelectOption>}
       </NativeSelect>
       {inputs.length === 0 ? (
@@ -142,11 +148,14 @@ function AudioSource({ value, onChange }: { value: string; onChange(v: string): 
         </Button>
       ) : null}
       <p class="text-xs text-muted-foreground">
-        {error || "Se o computador recusar o som do sistema, escolha Mixagem estéreo. Para mandar só o som do jogo, coloque a saída do jogo no CABLE Input (VB-Cable) e escolha CABLE Output aqui."}
+        {error || "Microfones enviam a sua voz, não o jogo. Se o computador recusar o som do sistema, escolha Mixagem estéreo. Para mandar só o som do jogo, coloque a saída do jogo no CABLE Input (VB-Cable) e escolha CABLE Output aqui."}
       </p>
     </div>
   );
 }
+
+/** Entradas que gravam o que o computador toca, e não um microfone. */
+const isLoopback = (label: string) => /mix|mixagem|est[ée]reo|stereo|cable|voicemeeter|loopback|what u hear|wave out/i.test(label);
 
 function Choices({ legend, name, value, options, onChange }: {
   legend: string; name: string; value: string; onChange(v: string): void;

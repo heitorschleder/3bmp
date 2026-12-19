@@ -90,7 +90,13 @@ export class RoomClient {
       }
     } catch (e) {
       this.sharing.value = "off";
-      report("share:capture-error", { ...describe(e), ms: Math.round(performance.now() - started) });
+      report("share:capture-error", {
+        ...describe(e), ms: Math.round(performance.now() - started),
+        // Quais saídas de som existem e qual é a padrão: ajuda a achar por que o sistema recusou o som.
+        outputs: await navigator.mediaDevices.enumerateDevices()
+          .then((all) => all.filter((d) => d.kind === "audiooutput").map((d) => `${d.deviceId === "default" ? "[padrão] " : d.deviceId === "communications" ? "[comunicação] " : ""}${d.label}`))
+          .catch(() => []),
+      });
       // NotAllowedError é a pessoa fechando o seletor; não é um problema a relatar.
       if (e instanceof DOMException && e.name === "NotAllowedError") return;
       // No Windows, o som do sistema falha com programas de áudio virtuais ou dispositivos em modo exclusivo,
