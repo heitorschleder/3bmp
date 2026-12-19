@@ -80,7 +80,13 @@ export class RoomClient {
     } catch (e) {
       this.sharing.value = "off";
       // NotAllowedError é a pessoa fechando o seletor; não é um problema a relatar.
-      if (!(e instanceof DOMException && e.name === "NotAllowedError")) this.fail("Não foi possível capturar a tela", e);
+      if (e instanceof DOMException && e.name === "NotAllowedError") return;
+      // O Opera recusa capturar de novo uma guia que já foi compartilhada, até ela ser recarregada.
+      if (e instanceof DOMException && e.name === "InvalidStateError") {
+        this.notice.value = recaptureTip(navigator.userAgent.includes("OPR/"));
+        return;
+      }
+      this.fail("Não foi possível capturar a tela", e);
       return;
     }
     await this.republish();
@@ -262,4 +268,11 @@ export function noAudioTip(surface: string | undefined, chromium = "userAgentDat
     return `${start}. Na próxima vez, ligue "Compartilhar áudio do sistema" no seletor. Se a opção não aparecer, o sistema não libera esse som: compartilhe a guia.`;
   }
   return `${start}. Na próxima vez, ligue "Compartilhar áudio da guia" no seletor.`;
+}
+
+/** O que fazer quando o navegador recusa capturar a mesma guia outra vez. */
+export function recaptureTip(opera: boolean) {
+  return opera
+    ? "O Opera não deixa compartilhar de novo uma guia que já foi compartilhada. Recarregue a guia do jogo (F5) e tente outra vez, ou escolha a tela inteira."
+    : "O navegador recusou capturar essa tela. Se for uma guia que você já compartilhou, recarregue-a (F5) e tente outra vez.";
 }
