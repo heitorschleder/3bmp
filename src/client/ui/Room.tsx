@@ -46,6 +46,18 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
     room.notice.value = "";
   }, [notice]);
 
+  const audioFailed = room.audioFailed.value;
+  useEffect(() => {
+    if (!audioFailed) return;
+    room.audioFailed.value = null;
+    toast.error("O computador não liberou o som", {
+        description: "Por isso o navegador cancelou a captura. Compartilhe sem som, ou feche programas de áudio como Sonar, Voicemeeter e Nahimic e tente de novo.",
+        id: "audio-failed",
+        duration: 30_000,
+        action: { label: "Compartilhar sem som", onClick: () => void room.share({ ...audioFailed, audio: false }) },
+    });
+  }, [audioFailed]);
+
   const warning = room.warning.value;
   useEffect(() => {
     if (!warning) return;

@@ -19,6 +19,8 @@ export class RoomClient {
   readonly notice = signal("");
   /** Aviso que não impede nada, como a tela ter saído sem som. */
   readonly warning = signal("");
+  /** O sistema recusou o som: guarda o pedido para oferecer compartilhar só a imagem. */
+  readonly audioFailed = signal<Settings | null>(null);
   readonly me = signal("");
   readonly peers = signal<Peer[]>([]);
   readonly watchers = signal<ReadonlyMap<string, Watcher>>(new Map());
@@ -91,6 +93,12 @@ export class RoomClient {
       report("share:capture-error", { ...describe(e), ms: Math.round(performance.now() - started) });
       // NotAllowedError é a pessoa fechando o seletor; não é um problema a relatar.
       if (e instanceof DOMException && e.name === "NotAllowedError") return;
+      // No Windows, o som do sistema falha com programas de áudio virtuais ou dispositivos em modo exclusivo,
+      // e o navegador cancela a captura inteira junto.
+      if (e instanceof DOMException && e.name === "NotReadableError" && settings.audio) {
+        this.audioFailed.value = settings;
+        return;
+      }
       // O Opera recusa capturar de novo uma guia que já foi compartilhada, até ela ser recarregada.
       if (e instanceof DOMException && e.name === "InvalidStateError") {
         this.notice.value = recaptureTip(navigator.userAgent.includes("OPR/"));
