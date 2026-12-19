@@ -45,14 +45,17 @@ export class Publisher {
     const fromDevice = settings.audio && !!settings.audioSource;
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({
-        video: captureConstraints(settings),
-        audio: settings.audio && !fromDevice
-          ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-          : false,
-        // Dicas para o seletor do navegador; quem não conhece ignora.
-        ...{ systemAudio: "include", surfaceSwitching: "include", selfBrowserSurface: "exclude" },
-      });
+      stream = await navigator.mediaDevices.getDisplayMedia(settings.plainAudio && settings.audio && !fromDevice
+        ? { video: true, audio: true }
+        : {
+          video: captureConstraints(settings),
+          audio: settings.audio && !fromDevice
+            ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+            : false,
+          // Dicas para o seletor do navegador; quem não conhece ignora.
+          ...{ systemAudio: "include", surfaceSwitching: "include", selfBrowserSurface: "exclude" },
+        });
+      if (settings.plainAudio) await stream.getVideoTracks()[0]?.applyConstraints(captureConstraints(settings)).catch(() => {});
     } catch (e) {
       void ctx?.close();
       throw e;

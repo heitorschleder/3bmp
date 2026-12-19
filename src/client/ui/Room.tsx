@@ -50,15 +50,26 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
   useEffect(() => {
     if (!audioFailed) return;
     room.audioFailed.value = null;
-    const system = audioFailed === "system";
-    toast.error(system ? "O computador não liberou o som do sistema" : "A entrada de áudio escolhida não abriu", {
-      description: system
-        ? "Para enviar o som mesmo assim, escolha em \"De onde vem o som\" uma entrada como Mixagem estéreo ou CABLE Output."
-        : "Confira se ela está ligada e se o navegador tem permissão de usar o microfone, ou escolha outra.",
-      id: "audio-failed",
-      duration: 30_000,
-      action: { label: "Escolher a fonte do som", onClick: () => setDialog(true) },
-    });
+    const { kind, settings } = audioFailed;
+    if (kind === "device") {
+      toast.error("A entrada de áudio escolhida não abriu", {
+        description: "Confira se ela está ligada e se o navegador tem permissão de usar o microfone, ou escolha outra.",
+        id: "audio-failed", duration: 30_000,
+        action: { label: "Escolher a fonte do som", onClick: () => setDialog(true) },
+      });
+    } else if (!settings.plainAudio) {
+      toast.error("O computador não liberou o som do sistema", {
+        description: "Tente de novo pedindo o som de outro jeito. Escolha a tela inteira e ligue \"Compartilhar áudio do sistema\".",
+        id: "audio-failed", duration: 60_000,
+        action: { label: "Tentar de outro jeito", onClick: () => void room.share({ ...settings, plainAudio: true }) },
+      });
+    } else {
+      toast.error("O computador recusou o som do sistema de novo", {
+        description: "Para enviar o som mesmo assim, escolha em \"De onde vem o som\" uma entrada como CABLE Output (VB-Cable).",
+        id: "audio-failed", duration: 60_000,
+        action: { label: "Escolher a fonte do som", onClick: () => setDialog(true) },
+      });
+    }
   }, [audioFailed]);
 
   const warning = room.warning.value;

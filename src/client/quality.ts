@@ -19,6 +19,8 @@ export interface Settings {
   audio: boolean;
   /** Entrada de áudio a usar no lugar do som da tela (id do dispositivo); vazio usa o da tela. */
   audioSource: string;
+  /** Pede o som da tela do jeito mais simples, sem opções extras (para sistemas que recusam o pedido completo). */
+  plainAudio?: boolean;
   codec: CodecChoice;
   light: boolean;
 }

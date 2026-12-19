@@ -20,7 +20,7 @@ export class RoomClient {
   /** Aviso que não impede nada, como a tela ter saído sem som. */
   readonly warning = signal("");
   /** O som não abriu: `system` é o som do sistema recusado pelo computador, `device` a entrada escolhida. */
-  readonly audioFailed = signal<"system" | "device" | null>(null);
+  readonly audioFailed = signal<{ kind: "system" | "device"; settings: Settings } | null>(null);
   readonly me = signal("");
   readonly peers = signal<Peer[]>([]);
   readonly watchers = signal<ReadonlyMap<string, Watcher>>(new Map());
@@ -91,7 +91,8 @@ export class RoomClient {
     } catch (e) {
       this.sharing.value = "off";
       report("share:capture-error", {
-        ...describe(e), ms: Math.round(performance.now() - started),
+        ...describe(e), ms: Math.round(performance.now() - started), plainAudio: !!settings.plainAudio,
+        os: await platformVersion(),
         // Quais saídas de som existem e qual é a padrão: ajuda a achar por que o sistema recusou o som.
         outputs: await navigator.mediaDevices.enumerateDevices()
           .then((all) => all.filter((d) => d.kind === "audiooutput").map((d) => `${d.deviceId === "default" ? "[padrão] " : d.deviceId === "communications" ? "[comunicação] " : ""}${d.label}`))
@@ -102,11 +103,11 @@ export class RoomClient {
       // No Windows, o som do sistema falha com programas de áudio virtuais ou dispositivos em modo exclusivo,
       // e o navegador cancela a captura inteira junto.
       if (e instanceof AudioSourceError) {
-        this.audioFailed.value = "device";
+        this.audioFailed.value = { kind: "device", settings };
         return;
       }
       if (e instanceof DOMException && e.name === "NotReadableError" && settings.audio) {
-        this.audioFailed.value = "system";
+        this.audioFailed.value = { kind: "system", settings };
         return;
       }
       // O Opera recusa capturar de novo uma guia que já foi compartilhada, até ela ser recarregada.
@@ -308,4 +309,16 @@ export function recaptureTip(opera: boolean) {
   return opera
     ? "O Opera não deixa compartilhar de novo uma guia que já foi compartilhada. Recarregue a guia do jogo (F5) e tente outra vez, ou escolha a tela inteira."
     : "O navegador recusou capturar essa tela. Se for uma guia que você já compartilhou, recarregue-a (F5) e tente outra vez.";
+}
+
+/** Versão do sistema (no Windows, 13 ou mais é o Windows 11). Só nos navegadores que informam. */
+async function platformVersion() {
+  const data = (navigator as Navigator & { userAgentData?: { getHighEntropyValues(h: string[]): Promise<Record<string, string>> } }).userAgentData;
+  if (!data) return "";
+  try {
+    const v = await data.getHighEntropyValues(["platform", "platformVersion"]);
+    return `${v.platform} ${v.platformVersion}`;
+  } catch {
+    return "";
+  }
 }
