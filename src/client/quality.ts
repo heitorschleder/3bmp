@@ -17,12 +17,14 @@ export interface Settings {
   preset: Preset;
   content: Content;
   audio: boolean;
+  /** Entrada de áudio a usar no lugar do som da tela (id do dispositivo); vazio usa o da tela. */
+  audioSource: string;
   codec: CodecChoice;
   light: boolean;
 }
 
 export const DEFAULTS: Settings = {
-  preset: "1080p30", content: "text", audio: false, codec: "auto", light: false,
+  preset: "1080p30", content: "text", audio: false, audioSource: "", codec: "auto", light: false,
 };
 
 export function parseSettings(raw: string | null): Settings {
@@ -36,6 +38,7 @@ export function parseSettings(raw: string | null): Settings {
     preset: s.preset && s.preset in PRESETS ? s.preset : DEFAULTS.preset,
     content: s.content === "motion" ? "motion" : "text",
     audio: s.audio === true,
+    audioSource: typeof s.audioSource === "string" ? s.audioSource.slice(0, 200) : "",
     codec: s.codec === "H264" || s.codec === "VP9" || s.codec === "AV1" ? s.codec : "auto",
     light: s.light === true,
   };

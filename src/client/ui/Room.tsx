@@ -50,11 +50,14 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
   useEffect(() => {
     if (!audioFailed) return;
     room.audioFailed.value = null;
-    toast.error("O computador não liberou o som", {
-        description: "Por isso o navegador cancelou a captura. Compartilhe sem som, ou feche programas de áudio como Sonar, Voicemeeter e Nahimic e tente de novo.",
-        id: "audio-failed",
-        duration: 30_000,
-        action: { label: "Compartilhar sem som", onClick: () => void room.share({ ...audioFailed, audio: false }) },
+    const system = audioFailed === "system";
+    toast.error(system ? "O computador não liberou o som do sistema" : "A entrada de áudio escolhida não abriu", {
+      description: system
+        ? "Para enviar o som mesmo assim, escolha em \"De onde vem o som\" uma entrada como Mixagem estéreo ou CABLE Output."
+        : "Confira se ela está ligada e se o navegador tem permissão de usar o microfone, ou escolha outra.",
+      id: "audio-failed",
+      duration: 30_000,
+      action: { label: "Escolher a fonte do som", onClick: () => setDialog(true) },
     });
   }, [audioFailed]);
 

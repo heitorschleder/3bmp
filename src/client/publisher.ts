@@ -9,6 +9,14 @@ export interface PublishApi {
 
 const IDLE_DELAY = 3000;
 
+/** A entrada de áudio escolhida não abriu (desconectada, sem permissão ou ocupada). */
+export class AudioSourceError extends Error {
+  constructor(readonly cause: unknown) {
+    super(cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause));
+    this.name = "AudioSourceError";
+  }
+}
+
 /** Volume do som enviado, de 0 a 1, guardado entre transmissões. */
 export function storedSendVolume() {
   const v = Number(localStorage.getItem("sendVolume") ?? 1);
@@ -34,11 +42,12 @@ export class Publisher {
   static async capture(settings: Settings, api: PublishApi, on: { ended(): void; lost(): void }) {
     // Criado ainda dentro do clique: fora dele o navegador deixa o áudio suspenso.
     const ctx = settings.audio ? new AudioContext() : null;
+    const fromDevice = settings.audio && !!settings.audioSource;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
         video: captureConstraints(settings),
-        audio: settings.audio
+        audio: settings.audio && !fromDevice
           ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
           : false,
         // Dicas para o seletor do navegador; quem não conhece ignora.
@@ -47,6 +56,23 @@ export class Publisher {
     } catch (e) {
       void ctx?.close();
       throw e;
+    }
+    if (fromDevice) {
+      // O som vem de uma entrada (Mixagem estéreo, VB-Cable...): não depende do som do sistema do navegador.
+      try {
+        const input = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: { exact: settings.audioSource },
+            echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+            channelCount: { ideal: 2 }, sampleRate: { ideal: 48_000 },
+          },
+        });
+        input.getAudioTracks().forEach((t) => stream.addTrack(t));
+      } catch (e) {
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx?.close();
+        throw new AudioSourceError(e);
+      }
     }
     const self = new Publisher(stream, settings, api, on.lost);
     self.mix(ctx);
@@ -117,7 +143,7 @@ export class Publisher {
 
   /** Troca resolução, FPS e tipo de conteúdo sem renegociar. */
   async update(settings: Settings) {
-    this.settings = { ...settings, audio: this.settings.audio, codec: this.settings.codec, light: this.settings.light };
+    this.settings = { ...settings, audio: this.settings.audio, audioSource: this.settings.audioSource, codec: this.settings.codec, light: this.settings.light };
     this.applyHint();
     await this.video.applyConstraints(captureConstraints(this.settings));
     await this.applyLimits();

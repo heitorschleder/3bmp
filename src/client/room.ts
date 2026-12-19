@@ -1,6 +1,6 @@
 import { batch, computed, signal } from "@preact/signals";
 import { CLOSE_BAD_LINK, CLOSE_FULL, CLOSE_REPLACED, type IceServer, type Layer, type Peer, type ServerMessage, type UsageStatus } from "../shared/protocol";
-import { Publisher } from "./publisher";
+import { AudioSourceError, Publisher } from "./publisher";
 import { describe, report } from "./report";
 import type { Settings } from "./quality";
 import { Socket } from "./socket";
@@ -19,8 +19,8 @@ export class RoomClient {
   readonly notice = signal("");
   /** Aviso que não impede nada, como a tela ter saído sem som. */
   readonly warning = signal("");
-  /** O sistema recusou o som: guarda o pedido para oferecer compartilhar só a imagem. */
-  readonly audioFailed = signal<Settings | null>(null);
+  /** O som não abriu: `system` é o som do sistema recusado pelo computador, `device` a entrada escolhida. */
+  readonly audioFailed = signal<"system" | "device" | null>(null);
   readonly me = signal("");
   readonly peers = signal<Peer[]>([]);
   readonly watchers = signal<ReadonlyMap<string, Watcher>>(new Map());
@@ -95,8 +95,12 @@ export class RoomClient {
       if (e instanceof DOMException && e.name === "NotAllowedError") return;
       // No Windows, o som do sistema falha com programas de áudio virtuais ou dispositivos em modo exclusivo,
       // e o navegador cancela a captura inteira junto.
+      if (e instanceof AudioSourceError) {
+        this.audioFailed.value = "device";
+        return;
+      }
       if (e instanceof DOMException && e.name === "NotReadableError" && settings.audio) {
-        this.audioFailed.value = settings;
+        this.audioFailed.value = "system";
         return;
       }
       // O Opera recusa capturar de novo uma guia que já foi compartilhada, até ela ser recarregada.

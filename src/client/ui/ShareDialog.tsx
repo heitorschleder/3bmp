@@ -58,6 +58,7 @@ export function ShareDialog({ room, open, onOpenChange }: { room: RoomClient; op
             <>
               <Check id="audio" checked={s.audio} onChange={(audio) => set({ audio })} label="Enviar o som"
                 hint="No Chrome e no Edge. Escolha uma guia ou a tela inteira: janelas não enviam som." />
+              {s.audio && <AudioSource value={s.audioSource} onChange={(audioSource) => set({ audioSource })} />}
               <Collapsible className="grid gap-4">
                 <CollapsibleTrigger asChild>
                   <Button type="button" variant="ghost" className="group -ml-3 w-fit">
@@ -90,6 +91,60 @@ export function ShareDialog({ room, open, onOpenChange }: { room: RoomClient; op
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * De onde vem o som: da própria captura (guia ou sistema) ou de uma entrada de
+ * áudio. A entrada contorna computadores que recusam o som do sistema e, com
+ * um cabo virtual, permite mandar só o som do jogo.
+ */
+function AudioSource({ value, onChange }: { value: string; onChange(v: string): void }) {
+  const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
+  const [error, setError] = useState("");
+
+  const list = async () => {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    // Sem permissão o navegador esconde os nomes; nesse caso a lista não serve.
+    const named = all.filter((d) => d.kind === "audioinput" && d.label && d.deviceId !== "default" && d.deviceId !== "communications");
+    setInputs(named);
+    return named;
+  };
+
+  useEffect(() => {
+    void list();
+  }, []);
+
+  const allow = async () => {
+    setError("");
+    try {
+      const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+      probe.getTracks().forEach((t) => t.stop());
+      await list();
+    } catch {
+      setError("O navegador não liberou as entradas de áudio. Permita o microfone para este site e tente de novo.");
+    }
+  };
+
+  const known = !value || inputs.some((d) => d.deviceId === value);
+  return (
+    <div class="-mt-3 grid gap-2 pl-7">
+      <Label htmlFor="audio-source">De onde vem o som</Label>
+      <NativeSelect id="audio-source" value={value} className="w-full"
+        onChange={(e) => onChange(e.currentTarget.value)}>
+        <NativeSelectOption value="">Da guia ou da tela que eu escolher</NativeSelectOption>
+        {inputs.map((d) => <NativeSelectOption key={d.deviceId} value={d.deviceId}>{d.label}</NativeSelectOption>)}
+        {!known && <NativeSelectOption value={value}>Entrada escolhida antes</NativeSelectOption>}
+      </NativeSelect>
+      {inputs.length === 0 ? (
+        <Button type="button" variant="secondary" size="sm" className="w-fit" onClick={() => void allow()}>
+          Usar uma entrada de áudio
+        </Button>
+      ) : null}
+      <p class="text-xs text-muted-foreground">
+        {error || "Se o computador recusar o som do sistema, escolha Mixagem estéreo. Para mandar só o som do jogo, coloque a saída do jogo no CABLE Input (VB-Cable) e escolha CABLE Output aqui."}
+      </p>
+    </div>
   );
 }
 

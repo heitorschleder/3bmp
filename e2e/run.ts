@@ -21,7 +21,11 @@ await server.listen();
 const base = "http://localhost:5397";
 const browser = await chromium.launch({
   channel: "chrome",
-  args: ["--auto-select-tab-capture-source-by-title=FONTE", "--autoplay-policy=no-user-gesture-required"],
+  args: [
+    "--auto-select-tab-capture-source-by-title=FONTE", "--autoplay-policy=no-user-gesture-required",
+    // Microfone falso (um bipe por segundo) para testar o som vindo de uma entrada de áudio.
+    "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+  ],
 });
 const problems: string[] = [];
 
@@ -222,6 +226,24 @@ try {
   await beto.getByRole("button", { name: "Versão leve" }).click();
   await until("versão leve ligada", () => sent(ana), (s) => layer(s, "h")?.active === true && layer(s, "h")!.fps > 5);
   await until("Beto recebe metade da resolução", () => video(beto), (v) => v.width > 400 && v.width <= 960);
+
+  console.log("Som de uma entrada de áudio");
+  await ana.getByRole("button", { name: "Parar de compartilhar" }).click();
+  await beto.getByText("Ninguém está compartilhando").waitFor();
+  await ana.getByRole("button", { name: "Compartilhar tela" }).click();
+  await ana.getByLabel("Enviar o som").setChecked(true);
+  // Com permissão já dada (o microfone falso dá na hora), a lista aparece sem o botão.
+  const allow = ana.getByRole("button", { name: "Usar uma entrada de áudio" });
+  if (await allow.isVisible()) await allow.click();
+  const picker = ana.getByLabel("De onde vem o som");
+  await until("entradas listadas", () => picker.locator("option").count(), (n) => n > 1);
+  await picker.selectOption({ label: "Fake Audio Input 1" });
+  await ana.getByRole("button", { name: "Escolher tela" }).click();
+  await ana.getByText("Você está compartilhando").waitFor({ timeout: 20_000 });
+  await beto.getByRole("button", { name: "Assistir" }).click();
+  await playing("Beto", beto);
+  let loudest = 0;
+  await until("Beto ouve o som da entrada", async () => (loudest = Math.max(loudest, await level())), (l) => l > 0.05);
 
   console.log("Saída");
   await ana.getByRole("button", { name: "Sair" }).click();
