@@ -14,6 +14,7 @@ export interface Env {
   /** Dia do mês (1 a 28) em que o ciclo de cobrança da conta recomeça. */
   USAGE_RESET_DAY?: string;
   CREATE_LIMIT: RateLimit;
+  LOG_LIMIT: RateLimit;
   MAX_PEERS: string;
   ROOM_PASSWORD?: string;
   /** Só em desenvolvimento e testes: substitui a ROOM_PASSWORD. Nunca é definida no deploy. */
@@ -38,6 +39,7 @@ export default {
     }
     const keys = { password, secret };
     if (url.pathname === "/api/rooms" && request.method === "POST") return create(request, env, keys);
+    if (url.pathname === "/api/log" && request.method === "POST") return log(request, env, url);
     if (url.pathname === "/api/usage" && request.method === "GET") return Response.json(await usage(env).status());
 
     const id = url.pathname.match(/^\/api\/rooms\/([^/]+)$/)?.[1];
@@ -61,6 +63,16 @@ async function create(request: Request, env: Env, keys: Keys) {
     return fail(401, "Senha incorreta.");
   }
   return Response.json({ id: await createRoomId(keys) });
+}
+
+/** Relatos do navegador (ver src/client/report.ts): só vão para o log do Worker. */
+async function log(request: Request, env: Env, url: URL) {
+  if (URL.parse(request.headers.get("Origin") ?? "")?.host !== url.host) return new Response(null, { status: 403 });
+  const ip = request.headers.get("CF-Connecting-IP") ?? "local";
+  if (!(await env.LOG_LIMIT.limit({ key: ip })).success) return new Response(null, { status: 429 });
+  const text = (await request.text()).slice(0, 4000);
+  console.log("cliente", text);
+  return new Response(null, { status: 204 });
 }
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });

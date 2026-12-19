@@ -2,6 +2,7 @@ import { signal } from "@preact/signals";
 import type { IceServer, Layer } from "../shared/protocol";
 import { connected } from "./publisher";
 import { stereoOpus } from "./quality";
+import { report } from "./report";
 import type { Request } from "./socket";
 
 const MAX_RETRIES = 5;
@@ -115,6 +116,7 @@ export class Watcher {
   }
 
   private retry(error: string) {
+    report("watch:error", { error, attempt: this.attempt });
     this.pc?.close();
     this.pc = null;
     this.stream.value = null;

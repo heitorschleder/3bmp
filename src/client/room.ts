@@ -1,6 +1,7 @@
 import { batch, computed, signal } from "@preact/signals";
 import { CLOSE_BAD_LINK, CLOSE_FULL, CLOSE_REPLACED, type IceServer, type Layer, type Peer, type ServerMessage, type UsageStatus } from "../shared/protocol";
 import { Publisher } from "./publisher";
+import { describe, report } from "./report";
 import type { Settings } from "./quality";
 import { Socket } from "./socket";
 import { Watcher } from "./watcher";
@@ -63,6 +64,8 @@ export class RoomClient {
     if (this.sharing.value !== "off") return;
     this.sharing.value = "starting";
     this.notice.value = "";
+    const started = performance.now();
+    report("share:start", { ...settings });
     try {
       const publisher = await Publisher.capture(
         settings,
@@ -72,6 +75,12 @@ export class RoomClient {
         },
         { ended: () => this.stopSharing(), lost: () => void this.republish() },
       );
+      const v = publisher.video.getSettings();
+      report("share:captured", {
+        surface: v.displaySurface, width: v.width, height: v.height, fps: v.frameRate,
+        audioTracks: publisher.stream.getAudioTracks().map((t) => ({ label: t.label, state: t.readyState, ...t.getSettings() })),
+        ms: Math.round(performance.now() - started),
+      });
       if (this.status.value === "closed") return publisher.stop();
       this.publisher = publisher;
       if (settings.audio && !publisher.hasAudio) {
@@ -79,6 +88,7 @@ export class RoomClient {
       }
     } catch (e) {
       this.sharing.value = "off";
+      report("share:capture-error", { ...describe(e), ms: Math.round(performance.now() - started) });
       // NotAllowedError é a pessoa fechando o seletor; não é um problema a relatar.
       if (e instanceof DOMException && e.name === "NotAllowedError") return;
       // O Opera recusa capturar de novo uma guia que já foi compartilhada, até ela ser recarregada.
@@ -140,8 +150,12 @@ export class RoomClient {
     this.sharing.value = "starting";
     try {
       await p.connect(this.iceServers);
-      if (this.publisher === p && run === this.publishRun) this.sharing.value = "live";
+      if (this.publisher === p && run === this.publishRun) {
+        this.sharing.value = "live";
+        report("share:live", { attempt });
+      }
     } catch (e) {
+      report("share:publish-error", { ...describe(e), attempt });
       // Se a sala caiu, o próximo "welcome" publica de novo.
       if (this.publisher !== p || run !== this.publishRun || this.status.value !== "open") return;
       if (attempt >= 3) {
@@ -253,6 +267,7 @@ export class RoomClient {
 
   private fail(what: string, e: unknown) {
     console.error(what, e);
+    report("fail", { what, ...describe(e) });
     this.notice.value = `${what}. ${e instanceof Error ? e.message : ""}`.trim();
   }
 }

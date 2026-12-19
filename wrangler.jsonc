@@ -19,7 +19,10 @@
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
     { "tag": "v2", "new_sqlite_classes": ["Usage"] }
   ],
-  "ratelimits": [{ "name": "CREATE_LIMIT", "namespace_id": "3001", "simple": { "limit": 10, "period": 60 } }],
+  "ratelimits": [
+    { "name": "CREATE_LIMIT", "namespace_id": "3001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "LOG_LIMIT", "namespace_id": "3002", "simple": { "limit": 60, "period": 60 } }
+  ],
   // USAGE_LIMIT_GB: teto de tráfego por mês (a franquia grátis é 1000 GB).
   // USAGE_RESET_DAY: dia em que o ciclo de cobrança da conta recomeça.
   "vars": { "MAX_PEERS": "20", "USAGE_LIMIT_GB": "900", "USAGE_RESET_DAY": "1" },
