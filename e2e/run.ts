@@ -35,6 +35,19 @@ async function person(nick: string, url: string): Promise<Page> {
     w.sockets = [];
     w.pcs = [];
     w.meterEvery = 2000;
+    // O Chrome automatizado entrega o som da guia mudo: um tom no lugar dele permite medir o volume.
+    const gdm = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getDisplayMedia = async (c) => {
+      const stream = await gdm(c);
+      if (!stream.getAudioTracks().length) return stream;
+      const ctx = new AudioContext();
+      const tone = ctx.createMediaStreamDestination();
+      const osc = ctx.createOscillator();
+      osc.connect(tone);
+      osc.start();
+      void ctx.resume();
+      return new MediaStream([...stream.getVideoTracks(), ...tone.stream.getAudioTracks()]);
+    };
     w.WebSocket = class extends WebSocket { constructor(u: string | URL) { super(u); w.sockets.push(this); } };
     w.RTCPeerConnection = class extends RTCPeerConnection { constructor(c?: RTCConfiguration) { super(c); w.pcs.push(this); } };
   });
@@ -179,6 +192,22 @@ try {
     const r = rows.find((x: any) => x.type === "inbound-rtp" && x.kind === "audio");
     return { packets: r?.packetsReceived ?? 0, fmtp: rows.find((c: any) => c.id === r?.codecId)?.sdpFmtpLine ?? "" };
   }), (a) => a.packets > 20 && a.fmtp.includes("stereo=1"));
+  const level = () => beto.evaluate(async () => {
+    const rows = [...(await (window as any).pcs.at(-1).getStats()).values()];
+    return rows.find((x: any) => x.type === "inbound-rtp" && x.kind === "audio")?.audioLevel ?? 0;
+  });
+  await until("Beto ouve o som da tela", level, (l) => l > 0.05);
+  await ana.getByLabel("Volume da transmissão").fill("0");
+  await until("volume da transmissão em zero silencia para todos", level, (l) => l < 0.01);
+  await ana.getByLabel("Volume da transmissão").fill("1");
+  await until("e volta ao subir", level, (l) => l > 0.05);
+  if (shots) {
+    await ana.getByLabel("Volume da transmissão").fill("0.7");
+    await ana.screenshot({ path: `${shots}/6-volume-envio.png` });
+    await beto.locator(".tile").hover();
+    await beto.screenshot({ path: `${shots}/7-volume-tela.png` });
+    await ana.getByLabel("Volume da transmissão").fill("1");
+  }
   const volume = beto.getByLabel("Volume de Ana");
   await volume.fill("0.3");
   await until("volume aplicado ao vídeo", () => beto.evaluate(() => document.querySelector("video")!.volume), (v) => Math.abs(v - 0.3) < 0.01);

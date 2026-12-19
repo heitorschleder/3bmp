@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@/components/ui/button";
 import type { ShareInfo } from "../../shared/protocol";
 import { avatar } from "../bitmap";
+import { storedSendVolume } from "../publisher";
 import type { RoomClient } from "../room";
 import { useStats, type Stats } from "../stats";
 import type { Watcher } from "../watcher";
@@ -37,8 +38,34 @@ export function OwnTile({ room, stats, onSettings }: { room: RoomClient; stats: 
         </p>
       )}
       <Button variant="secondary" onClick={onSettings}><SlidersHorizontalIcon />Mudar qualidade</Button>
+      {room.publisher?.hasAudio && <SendVolume room={room} />}
       {stats && <StatsPanel data={data} sending />}
     </section>
+  );
+}
+
+/** Volume do som que sai na transmissão: vale para todos que assistem. */
+function SendVolume({ room }: { room: RoomClient }) {
+  const [volume, setVolume] = useState(storedSendVolume);
+  const change = (v: number) => {
+    setVolume(v);
+    room.publisher?.setVolume(v);
+  };
+  const percent = Math.round(volume * 100);
+  return (
+    <div class="grid w-full max-w-xs gap-1.5">
+    <span class="text-sm text-muted-foreground" aria-hidden>Volume do som para quem assiste</span>
+    <div class="flex items-center gap-3">
+      <span class="text-muted-foreground [&>svg]:size-5" aria-hidden>
+        {volume === 0 ? <VolumeXIcon /> : volume < 0.5 ? <Volume1Icon /> : <Volume2Icon />}
+      </span>
+      <input type="range" min={0} max={1} step={0.05} value={volume}
+        aria-label="Volume da transmissão" aria-valuetext={`${percent}%`}
+        onInput={(e) => change(Number(e.currentTarget.value))}
+        class="h-1.5 flex-1 cursor-pointer accent-primary" />
+      <span class="w-10 text-right text-sm tabular-nums">{percent}%</span>
+    </div>
+    </div>
   );
 }
 

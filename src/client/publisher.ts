@@ -9,12 +9,19 @@ export interface PublishApi {
 
 const IDLE_DELAY = 3000;
 
+/** Volume do som enviado, de 0 a 1, guardado entre transmissões. */
+export function storedSendVolume() {
+  const v = Number(localStorage.getItem("sendVolume") ?? 1);
+  return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 1;
+}
+
 /** Uma captura de tela e sua conexão de envio. A captura sobrevive a reconexões. */
 export class Publisher {
   pc: RTCPeerConnection | null = null;
   private watched: ReadonlySet<Layer> = new Set();
   private idleTimer = 0;
   private stopped = false;
+  private mixer: { ctx: AudioContext; gain: GainNode; track: MediaStreamTrack } | null = null;
 
   private constructor(
     readonly stream: MediaStream,
@@ -25,15 +32,24 @@ export class Publisher {
 
   /** Precisa ser chamado direto de um clique: o navegador exige. */
   static async capture(settings: Settings, api: PublishApi, on: { ended(): void; lost(): void }) {
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: captureConstraints(settings),
-      audio: settings.audio
-        ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-        : false,
-      // Dicas para o seletor do navegador; quem não conhece ignora.
-      ...{ systemAudio: "include", surfaceSwitching: "include", selfBrowserSurface: "exclude" },
-    });
+    // Criado ainda dentro do clique: fora dele o navegador deixa o áudio suspenso.
+    const ctx = settings.audio ? new AudioContext() : null;
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: captureConstraints(settings),
+        audio: settings.audio
+          ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+          : false,
+        // Dicas para o seletor do navegador; quem não conhece ignora.
+        ...{ systemAudio: "include", surfaceSwitching: "include", selfBrowserSurface: "exclude" },
+      });
+    } catch (e) {
+      void ctx?.close();
+      throw e;
+    }
     const self = new Publisher(stream, settings, api, on.lost);
+    self.mix(ctx);
     self.video.addEventListener("ended", on.ended);
     self.applyHint();
     return self;
@@ -59,7 +75,7 @@ export class Publisher {
         ...encodingLimits(l, this.settings, new Set(layers)),
       })),
     });
-    const audioTrack = this.stream.getAudioTracks()[0];
+    const audioTrack = this.mixer?.track ?? this.stream.getAudioTracks()[0];
     const audio = audioTrack && pc.addTransceiver(audioTrack, {
       direction: "sendonly",
       streams: [this.stream],
@@ -107,8 +123,33 @@ export class Publisher {
     await this.applyLimits();
   }
 
+  /** Muda o volume do som enviado para todos, sem renegociar. */
+  setVolume(volume: number) {
+    if (!this.mixer) return;
+    const { ctx, gain } = this.mixer;
+    // Uma rampa curta evita o estalo de um salto brusco.
+    gain.gain.setTargetAtTime(volume, ctx.currentTime, 0.02);
+    localStorage.setItem("sendVolume", String(volume));
+  }
+
+  /** Passa o som capturado por um controle de volume antes de enviar. */
+  private mix(ctx: AudioContext | null) {
+    const track = this.stream.getAudioTracks()[0];
+    if (!ctx || !track) return void ctx?.close();
+    const gain = new GainNode(ctx, { gain: storedSendVolume() });
+    const out = new MediaStreamAudioDestinationNode(ctx, { channelCount: 2 });
+    ctx.createMediaStreamSource(new MediaStream([track])).connect(gain).connect(out);
+    const sent = out.stream.getAudioTracks()[0]!;
+    sent.contentHint = "music";
+    this.mixer = { ctx, gain, track: sent };
+    void ctx.resume();
+  }
+
   stop() {
     this.stopped = true;
+    this.mixer?.track.stop();
+    void this.mixer?.ctx.close();
+    this.mixer = null;
     clearTimeout(this.idleTimer);
     this.stream.getTracks().forEach((t) => t.stop());
     this.pc?.close();
