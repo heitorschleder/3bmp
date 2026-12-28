@@ -52,7 +52,7 @@ Toda sala tem os canais de voz Geral, Partida e Conversa, no estilo do Discord: 
 
 Quem passa `VOICE_IDLE_MINUTES` (30 por padrão, no `wrangler.jsonc`) sem falar sai sozinho do canal, com um aviso um minuto antes. Microfone desligado conta como sem falar.
 
-No botão de teclado, ao lado do microfone, dá para definir um atalho para ligar e desligar o microfone (só funciona com a janela do 3BMP em foco: com o jogo em primeiro plano o navegador não recebe as teclas), ligar ou desligar a supressão de ruído (ligada por padrão, com o isolamento de voz do navegador onde existir) e os sons de quando alguém entra ou sai da sala ou do seu canal.
+No botão de teclado, ao lado do microfone, dá para definir um atalho para ligar e desligar o microfone (só funciona com a janela do 3BMP em foco: com o jogo em primeiro plano o navegador não recebe as teclas), ligar ou desligar a supressão de ruído (ligada por padrão, com o isolamento de voz do navegador onde existir) e os sons de quando alguém entra ou sai da sala ou do seu canal, e a trombeta de quando entra um aviso no topo.
 
 Clicar em alguém abre o cartão da pessoa: volume da voz dela só para você (de 0 a 200%), as tags e, no seu cartão, a foto de perfil. A foto fica no navegador e é reenviada a cada entrada; a sala guarda pelo hash do conteúdo.
 

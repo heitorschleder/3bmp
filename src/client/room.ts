@@ -3,7 +3,7 @@ import {
   CLOSE_BAD_LINK, CLOSE_FULL, CLOSE_REPLACED,
   type Banner, type IceServer, type Layer, type Peer, type ServerMessage, type Tag, type UsageStatus,
 } from "../shared/protocol";
-import { arrivals, blobToDataUrl, chime, hotkeyFrom, muteHotkey, prepareAvatar, sameHotkey, typingKey } from "./people";
+import { arrivals, blobToDataUrl, chime, fanfare, hotkeyFrom, muteHotkey, prepareAvatar, sameHotkey, typingKey } from "./people";
 import { ChatClient } from "./chat";
 import { AudioSourceError, Publisher } from "./publisher";
 import { describe, report } from "./report";
@@ -46,6 +46,8 @@ export class RoomClient {
   private token: string;
   /** O primeiro estado depois de entrar não toca som: ninguém chegou, eu é que cheguei. */
   private quiet = true;
+  /** Já recebeu o banner ao entrar; os próximos avisos tocam a trombeta. */
+  private bannerSeen = false;
 
   private iceServers: IceServer[] = [];
   private gone = new Map<string, number>();
@@ -277,6 +279,10 @@ export class RoomClient {
     } else if (msg.t === "tags") {
       this.tags.value = { tags: msg.tags, assigned: msg.assigned };
     } else if (msg.t === "banner") {
+      // Trombeta só para aviso que entra no ar com a pessoa já na sala, não para o que já estava.
+      const id = msg.banner.current?.id;
+      if (id && this.bannerSeen && id !== this.banner.value.current?.id) fanfare();
+      this.bannerSeen = true;
       this.banner.value = msg.banner;
     } else if (msg.t === "state") {
       const before = this.peers.value;

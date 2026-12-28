@@ -40,6 +40,59 @@ export function chime(kind: "join" | "leave") {
 }
 
 /**
+ * Toque de trombeta para um aviso novo: três notas curtas e uma longa, em
+ * dente de serra filtrado (o som de metal), com vibrato no fim.
+ */
+export function fanfare() {
+  if (!sounds.value) return;
+  try {
+    ctx ??= new AudioContext();
+    void ctx.resume();
+    const c = ctx;
+    const out = c.createGain();
+    out.gain.value = 0.16;
+    out.connect(c.destination);
+    // G4, C5, E5 rápidas e G5 longa.
+    const notes: [number, number, number][] = [[392, 0, 0.12], [523.25, 0.14, 0.12], [659.25, 0.28, 0.12], [783.99, 0.42, 0.7]];
+    const start = c.currentTime + 0.03;
+    for (const [freq, at, len] of notes) {
+      const t = start + at;
+      const osc = c.createOscillator();
+      const brass = c.createBiquadFilter();
+      const env = c.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.value = freq;
+      brass.type = "lowpass";
+      brass.Q.value = 2;
+      // O brilho abre no ataque, como no sopro de um metal.
+      brass.frequency.setValueAtTime(freq * 1.5, t);
+      brass.frequency.linearRampToValueAtTime(freq * 5, t + 0.05);
+      brass.frequency.linearRampToValueAtTime(freq * 3, t + len);
+      env.gain.setValueAtTime(0, t);
+      env.gain.linearRampToValueAtTime(1, t + 0.03);
+      env.gain.setValueAtTime(0.85, t + len - 0.05);
+      env.gain.linearRampToValueAtTime(0, t + len);
+      if (len > 0.3) {
+        const vibrato = c.createOscillator();
+        const depth = c.createGain();
+        vibrato.frequency.value = 5.5;
+        depth.gain.setValueAtTime(0, t);
+        depth.gain.linearRampToValueAtTime(freq * 0.012, t + len);
+        vibrato.connect(depth).connect(osc.frequency);
+        vibrato.start(t);
+        vibrato.stop(t + len);
+      }
+      osc.connect(brass).connect(env).connect(out);
+      osc.start(t);
+      osc.stop(t + len + 0.02);
+    }
+    (globalThis as { chimes?: string[] }).chimes?.push("fanfare");
+  } catch {
+    // Sem áudio disponível: fica em silêncio.
+  }
+}
+
+/**
  * Quem entrou ou saiu entre dois estados da sala: na sala inteira e no meu
  * canal de voz. Sair do canal para outro conta como saída.
  */

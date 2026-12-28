@@ -481,6 +481,9 @@ try {
   await ana.getByRole("button", { name: "Mandar aviso" }).click();
   await beto.getByRole("status", { name: "Aviso" }).getByText("Partida em 5 minutos").waitFor();
   console.log("  ok  aviso de Ana aparece no topo para Beto");
+  await until("trombeta toca para Beto e para Ana", async () => [
+    (await chimes(beto)).filter((k) => k === "fanfare").length, (await chimes(ana)).filter((k) => k === "fanfare").length,
+  ], (v) => v[0] === 1 && v[1] === 1);
   await ana.getByRole("button", { name: "Aviso", exact: true }).click();
   await ana.getByText("Você pode mandar outro em 10 minutos").waitFor();
   assert.equal(await ana.getByRole("button", { name: "Mandar aviso" }).isDisabled(), true);
@@ -492,6 +495,7 @@ try {
   if (shots) await beto.screenshot({ path: `${shots}/13-aviso.png` });
   await beto.getByRole("status", { name: "Aviso" }).getByText("GG pessoal").waitFor({ timeout: 40_000 });
   console.log("  ok  a fila anda: o aviso de Caio entra depois de 30 s");
+  await until("e toca de novo quando o próximo entra", async () => (await chimes(beto)).filter((k) => k === "fanfare").length, (n) => n === 2);
 
   console.log("Saída");
   await ana.getByRole("button", { name: "Sair" }).click();
