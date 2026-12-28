@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULTS, encodingLimits, orderCodecs, parseSettings, stereoOpus, withStartBitrate } from "../src/client/quality.ts";
+import { DEFAULTS, encodingLimits, orderCodecs, parseSettings, stereoOpus, voiceOpus, withStartBitrate } from "../src/client/quality.ts";
 
 describe("encodingLimits", () => {
   const s = { ...DEFAULTS, preset: "1080p60" as const };
@@ -50,8 +50,9 @@ describe("stereoOpus", () => {
     expect(stereoOpus(base)).toBe(`${base}a=fmtp:111 stereo=1;sprop-stereo=1\r\n`);
   });
   it("não duplica nem toca em SDP sem opus", () => {
-    const done = `${base}a=fmtp:111 stereo=1\r\n`;
-    expect(stereoOpus(done)).toBe(done);
+    const once = stereoOpus(`${base}a=fmtp:111 stereo=1\r\n`);
+    expect(once).toBe(`${base}a=fmtp:111 stereo=1;sprop-stereo=1\r\n`);
+    expect(stereoOpus(once)).toBe(once);
     expect(stereoOpus("v=0\r\n")).toBe("v=0\r\n");
   });
 });
@@ -65,4 +66,11 @@ it("parseSettings ignora valores inválidos", () => {
 it("withStartBitrate só mexe nos codecs de vídeo", () => {
   const sdp = "v=0\r\nm=audio 9 X 111\r\na=fmtp:111 minptime=10\r\nm=video 9 X 96 97\r\na=fmtp:96 profile-id=0\r\na=fmtp:97 apt=96\r\n";
   expect(withStartBitrate(sdp, DEFAULTS)).toBe(sdp.replace("profile-id=0", "profile-id=0;x-google-start-bitrate=2500"));
+});
+
+describe("voiceOpus", () => {
+  it("liga o DTX e limita a taxa, mantendo os parâmetros existentes", () => {
+    const sdp = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\n";
+    expect(voiceOpus(sdp)).toContain("a=fmtp:111 minptime=10;useinbandfec=1;usedtx=1;maxaveragebitrate=40000\r\n");
+  });
 });

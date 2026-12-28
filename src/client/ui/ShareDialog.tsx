@@ -101,6 +101,8 @@ export function ShareDialog({ room, open, onOpenChange }: { room: RoomClient; op
  */
 function AudioSource({ value, onChange }: { value: string; onChange(v: string): void }) {
   const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
+  // Até a primeira leitura terminar não se sabe se o botão de permissão é preciso; sem isso ele pisca.
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
 
   const list = async () => {
@@ -114,7 +116,7 @@ function AudioSource({ value, onChange }: { value: string; onChange(v: string): 
   };
 
   useEffect(() => {
-    void list();
+    void list().finally(() => setLoaded(true));
   }, []);
 
   const allow = async () => {
@@ -142,7 +144,7 @@ function AudioSource({ value, onChange }: { value: string; onChange(v: string): 
         ))}
         {!known && <NativeSelectOption value={value}>Entrada escolhida antes</NativeSelectOption>}
       </NativeSelect>
-      {inputs.length === 0 ? (
+      {loaded && inputs.length === 0 ? (
         <Button type="button" variant="secondary" size="sm" className="w-fit" onClick={() => void allow()}>
           Usar uma entrada de áudio
         </Button>

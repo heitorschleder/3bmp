@@ -6,6 +6,7 @@ import { avatar } from "../bitmap";
 import type { RoomClient } from "../room";
 import { CrestLayout } from "./App";
 import { ClosedTile, OwnTile, WatchTile } from "./Tile";
+import { VoicePanel } from "./VoicePanel";
 
 const canShare = !!navigator.mediaDevices?.getDisplayMedia;
 const COLUMNS: Record<number, string> = { 1: "grid-cols-1", 2: "sm:grid-cols-2", 3: "sm:grid-cols-2", 4: "sm:grid-cols-2" };
@@ -109,7 +110,10 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
   const columns = COLUMNS[tiles] ?? (tiles <= 9 ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-4");
 
   return (
-    <div class="grid h-dvh grid-rows-[minmax(0,1fr)_auto]">
+    <div class="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto]">
+      <div class="grid min-h-0 max-md:max-h-60">
+        <VoicePanel room={room} />
+      </div>
       <main class={`grid auto-rows-[minmax(14rem,1fr)] gap-2 overflow-y-auto p-2 sm:auto-rows-[minmax(0,1fr)] ${columns}`}>
         {open.map((w) => (
           <WatchTile key={w.peer} room={room} watcher={w} nick={nickOf(w.peer)} stats={stats}
@@ -133,7 +137,7 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
         )}
       </main>
 
-      <footer class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t bg-card px-3 py-2">
+      <footer class="col-span-full flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t bg-card px-3 py-2">
         <div class="flex min-w-0 flex-[1_1_16rem] items-center gap-4">
         <img src="/icon-64.png" alt="3BMP" width={64} height={64} class="size-8 shrink-0" />
         <ul class="flex min-w-0 items-center gap-x-4 gap-y-1 overflow-x-auto p-1" aria-label={`${peers.length} na sala`}>

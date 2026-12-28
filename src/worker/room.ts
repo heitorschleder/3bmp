@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import {
-  CLOSE_BAD_REQUEST, CLOSE_FULL, CLOSE_REPLACED, cleanNick, isLayer,
-  type ClientMessage, type Layer, type Op, type Peer, type Requests, type ServerMessage, type ShareInfo,
+  CLOSE_BAD_REQUEST, CLOSE_FULL, CLOSE_REPLACED, cleanNick, isLayer, isVoiceChannel,
+  type ClientMessage, type Layer, type Op, type Peer, type Requests, type ServerMessage, type ShareInfo, type VoiceInfo,
 } from "../shared/protocol";
 import type { Env } from "./index";
 import { Sfu } from "./sfu";
@@ -9,7 +9,8 @@ import { usage } from "./usage";
 
 interface Share extends ShareInfo { session: string; live: boolean }
 interface Watch { session: string; mid: string; share: string; layer: Layer }
-interface Member { id: string; nick: string; share: Share | null; watches: Record<string, Watch> }
+interface Voice extends VoiceInfo { session: string; live: boolean }
+interface Member { id: string; nick: string; share: Share | null; watches: Record<string, Watch>; voice?: Voice | null }
 
 const MAX_MESSAGE = 64 * 1024;
 const MAX_WATCHES = 12;
@@ -77,10 +78,10 @@ export class Room extends DurableObject<Env> {
       old.serializeAttachment(null);
       old.close(CLOSE_REPLACED, "substituída");
     }
-    ws.serializeAttachment({ id, nick, share: null, watches: {} } satisfies Member);
+    ws.serializeAttachment({ id, nick, share: null, watches: {}, voice: null } satisfies Member);
     this.broadcast();
     const [iceServers, status] = await Promise.all([this.sfu.iceServers(), usage(this.env).status()]);
-    send(ws, { t: "welcome", id, iceServers, usage: status });
+    send(ws, { t: "welcome", id, iceServers, usage: status, voiceIdleMinutes: Number(this.env.VOICE_IDLE_MINUTES) || 30 });
   }
 
   private leave(ws: WebSocket) {
@@ -157,6 +158,58 @@ export class Room extends DurableObject<Env> {
       return {};
     },
 
+    voiceJoin: async (ws, { channel, sdp, mid }) => {
+      if (!isVoiceChannel(channel) || !str(sdp) || !str(mid)) throw new Error("Pedido inválido");
+      await this.withinLimit();
+      const res = await this.sfu.publish(sdp, [{ mid, trackName: "voice" }]);
+      update(ws, (m) => {
+        m.voice = { id: crypto.randomUUID().slice(0, 8), channel, session: res.session, muted: false, deaf: false, live: false };
+      });
+      return { sdp: res.sdp };
+    },
+
+    voiceLive: async (ws) => {
+      update(ws, (m) => {
+        if (!m.voice) throw new Error("Você não está num canal de voz");
+        m.voice.live = true;
+      });
+      this.broadcast();
+      return {};
+    },
+
+    voiceState: async (ws, { muted, deaf }) => {
+      update(ws, (m) => {
+        if (!m.voice) throw new Error("Você não está num canal de voz");
+        m.voice.muted = muted === true;
+        m.voice.deaf = deaf === true;
+      });
+      this.broadcast();
+      return {};
+    },
+
+    voiceLeave: async (ws) => {
+      update(ws, (m) => { m.voice = null; });
+      this.broadcast();
+      return {};
+    },
+
+    listen: async (ws, { peer }) => {
+      const mine = member(ws)?.voice;
+      const theirs = this.members().find(([, m]) => m.id === peer)?.[1].voice;
+      if (!mine?.live || !theirs?.live || theirs.channel !== mine.channel) {
+        throw new Error("Essa pessoa não está no seu canal de voz");
+      }
+      await this.withinLimit();
+      const { sdp, session } = await this.sfu.pull(theirs.session, ["voice"], null);
+      return { sdp, session };
+    },
+
+    listenAnswer: async (_ws, { session, sdp }) => {
+      if (typeof session !== "string" || !/^[\w-]{8,64}$/.test(session) || !str(sdp)) throw new Error("Pedido inválido");
+      await this.sfu.answer(session, sdp);
+      return {};
+    },
+
     usage: async (_ws, { bytes }) => {
       if (typeof bytes !== "number" || !(bytes >= 0)) throw new Error("Pedido inválido");
       return bytes > 0 ? usage(this.env).add(bytes) : usage(this.env).status();
@@ -187,10 +240,11 @@ export class Room extends DurableObject<Env> {
   private broadcast() {
     const all = this.members();
     const live = new Map(all.flatMap(([, m]) => (m.share?.live ? [[m.id, m.share.id] as const] : [])));
-    const peers = all.map(([, { id, nick, share, watches }]): Peer => ({
+    const peers = all.map(([, { id, nick, share, watches, voice }]): Peer => ({
       id,
       nick,
       share: share?.live ? { id: share.id, audio: share.audio, light: share.light } : null,
+      voice: voice?.live ? { id: voice.id, channel: voice.channel, muted: voice.muted, deaf: voice.deaf } : null,
       watching: Object.fromEntries(
         Object.entries(watches).filter(([p, w]) => live.get(p) === w.share).map(([p, w]) => [p, w.layer]),
       ),

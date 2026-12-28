@@ -13,6 +13,8 @@ export interface Env {
   USAGE_LIMIT_GB?: string;
   /** Dia do mês (1 a 28) em que o ciclo de cobrança da conta recomeça. */
   USAGE_RESET_DAY?: string;
+  /** Minutos sem falar até alguém sair sozinho do canal de voz. */
+  VOICE_IDLE_MINUTES?: string;
   CREATE_LIMIT: RateLimit;
   LOG_LIMIT: RateLimit;
   MAX_PEERS: string;

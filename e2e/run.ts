@@ -39,6 +39,20 @@ async function person(nick: string, url: string): Promise<Page> {
     w.sockets = [];
     w.pcs = [];
     w.meterEvery = 2000;
+    // Microfone da voz: um tom contínuo, para "falar" sempre que não estiver mutado.
+    const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      const audio = c?.audio as MediaTrackConstraints | boolean | undefined;
+      if (!audio || c?.video || (typeof audio === "object" && (audio.deviceId as ConstrainDOMStringParameters)?.exact)) return gum(c);
+      const ctx = new AudioContext();
+      const dest = ctx.createMediaStreamDestination();
+      const osc = ctx.createOscillator();
+      osc.frequency.value = 330;
+      osc.connect(dest);
+      osc.start();
+      void ctx.resume();
+      return dest.stream;
+    };
     // O Chrome automatizado entrega o som da guia mudo: um tom no lugar dele permite medir o volume.
     const gdm = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getDisplayMedia = async (c) => {
@@ -232,10 +246,12 @@ try {
   await beto.getByText("Ninguém está compartilhando").waitFor();
   await ana.getByRole("button", { name: "Compartilhar tela" }).click();
   await ana.getByLabel("Enviar o som").setChecked(true);
+  const picker = ana.getByLabel("De onde vem o som");
   // Com permissão já dada (o microfone falso dá na hora), a lista aparece sem o botão.
+  await until("entradas carregadas ou botão de permissão", async () =>
+    (await picker.locator("option").count()) > 1 || await ana.getByRole("button", { name: "Usar uma entrada de áudio" }).isVisible(), (v) => v);
   const allow = ana.getByRole("button", { name: "Usar uma entrada de áudio" });
   if (await allow.isVisible()) await allow.click();
-  const picker = ana.getByLabel("De onde vem o som");
   await until("entradas listadas", () => picker.locator("option").count(), (n) => n > 1);
   await picker.selectOption({ label: "Fake Audio Input 1: microfone, envia a sua voz" });
   await ana.getByRole("button", { name: "Escolher tela" }).click();
@@ -244,6 +260,60 @@ try {
   await playing("Beto", beto);
   let loudest = 0;
   await until("Beto ouve o som da entrada", async () => (loudest = Math.max(loudest, await level())), (l) => l > 0.05);
+
+  console.log("Canais de voz");
+  await ana.getByRole("button", { name: "Parar de compartilhar" }).click();
+  await beto.getByText("Ninguém está compartilhando").waitFor();
+  const inChannel = (page: Page, channel: string) =>
+    page.evaluate((c) => [...document.querySelectorAll(`[aria-label="Em ${c}"] > li`)].map((li) => li.textContent ?? ""), channel);
+  const hearing = (page: Page) => page.evaluate(async () => {
+    const out: number[] = [];
+    for (const pc of (window as any).pcs as RTCPeerConnection[]) {
+      if (pc.connectionState !== "connected") continue;
+      for (const r of (await pc.getStats()).values() as any) {
+        if (r.type === "inbound-rtp" && r.kind === "audio") out.push(r.audioLevel ?? 0);
+      }
+    }
+    return out;
+  });
+  await ana.getByRole("button", { name: "Geral" }).click();
+  await beto.getByRole("button", { name: "Geral" }).click();
+  await caio.getByRole("button", { name: "Partida" }).click();
+  await ana.getByText("Conectado em Geral").waitFor();
+  await caio.getByText("Conectado em Partida").waitFor();
+  await until("Beto vê Ana e ele em Geral, e Caio em Partida", async () => ({
+    geral: await inChannel(beto, "Geral"), partida: await inChannel(beto, "Partida"),
+  }), (v) => v.geral.length === 2 && v.partida.length === 1 && v.partida[0]!.includes("Caio"));
+  await until("Beto ouve Ana", () => hearing(beto), (l) => l.length === 1 && l[0]! > 0.05);
+  await until("Beto vê Ana falando", () => inChannel(beto, "Geral"), (l) => l.some((t) => t.includes("Ana") && t.includes("falando")));
+  if (shots) {
+    await beto.screenshot({ path: `${shots}/8-voz.png` });
+    await beto.setViewportSize({ width: 390, height: 800 });
+    await beto.screenshot({ path: `${shots}/9-voz-celular.png` });
+    await beto.setViewportSize({ width: 1280, height: 800 });
+  }
+  await until("Caio, em outro canal, não ouve ninguém", () => hearing(caio), (l) => l.length === 0);
+
+  await ana.getByRole("button", { name: "Desligar microfone" }).click();
+  await until("microfone desligado silencia Ana", () => hearing(beto), (l) => l.length === 1 && l[0]! < 0.01);
+  await beto.locator('[aria-label="Em Geral"] [aria-label="microfone desligado"]').waitFor();
+  console.log("  ok  Beto vê o ícone de microfone desligado de Ana");
+
+  await beto.getByRole("button", { name: "Parar de ouvir" }).click();
+  await until("parar de ouvir fecha as conexões de voz", () => hearing(beto), (l) => l.length === 0);
+  await beto.getByRole("button", { name: "Voltar a ouvir" }).click();
+  await until("e voltar a ouvir reabre", () => hearing(beto), (l) => l.length === 1);
+
+  // Ana, muda, sai por inatividade; o tempo é encurtado só na página dela.
+  await ana.evaluate(() => ((window as any).voiceIdleMs = 8000));
+  await ana.getByText("Você vai sair do canal em breve").waitFor({ timeout: 15_000 });
+  await ana.getByRole("button", { name: "Continuar no canal" }).click();
+  await until("continuar no canal tira o aviso", () => ana.getByText("Você vai sair do canal em breve").count(), (n) => n === 0, 3000);
+  await ana.getByText("Você saiu do canal de voz depois").waitFor({ timeout: 15_000 });
+  await until("Ana sai de Geral para todos", () => inChannel(beto, "Geral"), (l) => l.length === 1 && !l[0]!.includes("Ana"));
+  await caio.getByRole("button", { name: "Sair do canal de voz" }).click();
+  await beto.getByRole("button", { name: "Sair do canal de voz" }).click();
+  await until("canais vazios", () => inChannel(ana, "Geral"), (l) => l.length === 0);
 
   console.log("Saída");
   await ana.getByRole("button", { name: "Sair" }).click();

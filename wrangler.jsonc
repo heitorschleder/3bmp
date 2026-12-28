@@ -25,6 +25,7 @@
   ],
   // USAGE_LIMIT_GB: teto de tráfego por mês (a franquia grátis é 1000 GB).
   // USAGE_RESET_DAY: dia em que o ciclo de cobrança da conta recomeça.
-  "vars": { "MAX_PEERS": "20", "USAGE_LIMIT_GB": "900", "USAGE_RESET_DAY": "1" },
+  // VOICE_IDLE_MINUTES: minutos sem falar até alguém sair sozinho do canal de voz.
+  "vars": { "MAX_PEERS": "20", "USAGE_LIMIT_GB": "900", "USAGE_RESET_DAY": "1", "VOICE_IDLE_MINUTES": "30" },
   "observability": { "enabled": true }
 }

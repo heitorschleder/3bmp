@@ -11,10 +11,24 @@ export interface ShareInfo {
   light: boolean;
 }
 
+/** Canais de voz de toda sala. */
+export const VOICE_CHANNELS = ["Geral", "Partida", "Conversa"] as const;
+export type VoiceChannel = (typeof VOICE_CHANNELS)[number];
+export const isVoiceChannel = (v: unknown): v is VoiceChannel => VOICE_CHANNELS.includes(v as VoiceChannel);
+
+export interface VoiceInfo {
+  /** Muda a cada vez que o microfone é publicado; quem ouve usa isso para reconectar. */
+  id: string;
+  channel: VoiceChannel;
+  muted: boolean;
+  deaf: boolean;
+}
+
 export interface Peer {
   id: string;
   nick: string;
   share: ShareInfo | null;
+  voice: VoiceInfo | null;
   /** Telas que esta pessoa está recebendo: id de quem transmite -> camada. */
   watching: Record<string, Layer>;
 }
@@ -28,6 +42,17 @@ export interface Requests {
   answer: { in: { peer: string; sdp: string }; out: {} };
   layer: { in: { peer: string; layer: Layer }; out: {} };
   unwatch: { in: { peer: string }; out: {} };
+  /** Entra num canal de voz publicando o microfone. Só aparece para os outros após `voiceLive`. */
+  voiceJoin: { in: { channel: VoiceChannel; sdp: string; mid: string }; out: { sdp: string } };
+  voiceLive: { in: {}; out: {} };
+  voiceState: { in: { muted: boolean; deaf: boolean }; out: {} };
+  voiceLeave: { in: {}; out: {} };
+  /**
+   * Passa a ouvir a voz de alguém do mesmo canal. A sessão de recepção fica com
+   * o navegador (a sala não guarda), e volta em `listenAnswer`.
+   */
+  listen: { in: { peer: string }; out: { sdp: string; session: string } };
+  listenAnswer: { in: { session: string; sdp: string }; out: {} };
   /** Bytes de vídeo recebidos desde o último relatório; devolve o total do mês. */
   usage: { in: { bytes: number }; out: UsageStatus };
 }
@@ -45,7 +70,7 @@ export type ClientMessage =
   | { [K in Op]: { t: "req"; n: number; op: K; args: Requests[K]["in"] } }[Op];
 
 export type ServerMessage =
-  | { t: "welcome"; id: string; iceServers: IceServer[]; usage: UsageStatus }
+  | { t: "welcome"; id: string; iceServers: IceServer[]; usage: UsageStatus; voiceIdleMinutes: number }
   | { t: "state"; peers: Peer[] }
   | { t: "res"; n: number; data: unknown }
   | { t: "err"; n: number; error: string };

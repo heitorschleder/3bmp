@@ -46,6 +46,14 @@ Para não sair da franquia grátis, o 3BMP soma o vídeo que cada navegador rece
 
 A conta é feita pelos navegadores, com 10% a mais para cobrir o que eles não veem. É uma estimativa, não a fatura: confira o uso real no painel da Cloudflare, em **Realtime**. Se o ciclo de cobrança da sua conta não começa no dia 1, ajuste `USAGE_RESET_DAY` no `wrangler.jsonc`.
 
+### Canais de voz
+
+Toda sala tem os canais de voz Geral, Partida e Conversa, no estilo do Discord: clique para entrar, desligue o microfone ou pare de ouvir pelos botões do painel. A voz usa o mesmo SFU das telas, em Opus mono de até 40 kbps com DTX (quase nada no silêncio), e entra na conta do teto mensal.
+
+Quem passa `VOICE_IDLE_MINUTES` (30 por padrão, no `wrangler.jsonc`) sem falar sai sozinho do canal, com um aviso um minuto antes. Microfone desligado conta como sem falar.
+
+Apertar para falar não existe: o navegador só recebe teclas com a aba em foco.
+
 ## Como funciona
 
 ```

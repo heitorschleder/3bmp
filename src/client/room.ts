@@ -4,6 +4,7 @@ import { AudioSourceError, Publisher } from "./publisher";
 import { describe, report } from "./report";
 import type { Settings } from "./quality";
 import { Socket } from "./socket";
+import { Voice } from "./voice";
 import { Watcher } from "./watcher";
 
 /** Tempo que uma tela aberta espera a transmissão voltar antes de sumir. */
@@ -30,6 +31,7 @@ export class RoomClient {
   /** Tráfego do mês na franquia da Cloudflare. */
   readonly usage = signal<UsageStatus | null>(null);
   publisher: Publisher | null = null;
+  readonly voice: Voice;
 
   private iceServers: IceServer[] = [];
   private gone = new Map<string, number>();
@@ -47,6 +49,13 @@ export class RoomClient {
       message: (m) => this.receive(m),
       closed: (code) => this.disconnected(code),
     });
+    this.voice = new Voice({
+      request: this.socket.request,
+      ice: () => this.iceServers,
+      me: () => this.me.value,
+      peers: () => this.peers.value,
+      notice: (text) => (this.notice.value = text),
+    });
     document.addEventListener("visibilitychange", this.visibility);
     this.meterTimer = window.setInterval(() => void this.meter(), METER_EVERY);
   }
@@ -54,6 +63,7 @@ export class RoomClient {
   leave() {
     document.removeEventListener("visibilitychange", this.visibility);
     clearInterval(this.meterTimer);
+    this.voice.leave();
     clearTimeout(this.hiddenTimer);
     this.gone.forEach(clearTimeout);
     this.watchers.value.forEach((w) => w.release());
@@ -191,16 +201,19 @@ export class RoomClient {
       batch(() => {
         this.iceServers = msg.iceServers;
         this.usage.value = msg.usage;
+        this.voice.idleMinutes = msg.voiceIdleMinutes;
         this.me.value = msg.id;
         this.status.value = "open";
       });
       void this.republish();
+      this.voice.resume();
       this.reconcile();
     } else if (msg.t === "state") {
       this.peers.value = msg.peers;
       if (this.status.value !== "open") return;
       this.publisher?.setWatched(new Set(this.viewers.value.map((p): Layer => p.watching[this.me.value]!)));
       this.reconcile();
+      this.voice.reconcile();
     }
   }
 
@@ -209,6 +222,7 @@ export class RoomClient {
       this.status.value = "reconnecting";
       // A sala esquece as conexões de quem caiu; ao voltar, tudo é reaberto.
       this.watchers.value.forEach((w) => w.release());
+      this.voice.suspend();
       return;
     }
     this.leave();
@@ -244,7 +258,8 @@ export class RoomClient {
    * espera o próximo relatório.
    */
   private async meter() {
-    for (const w of this.watchers.value.values()) {
+    const receiving = [...this.watchers.value.values(), ...this.voice.listeners.values()];
+    for (const w of receiving) {
       const pc = w.pc;
       if (!pc) continue;
       let total = 0;

@@ -100,17 +100,34 @@ export function orderCodecs<T extends { mimeType: string; sdpFmtpLine?: string }
     .map(({ c }) => c);
 }
 
-/** O WebRTC assume Opus mono se o SDP não disser o contrário. */
-export function stereoOpus(sdp: string): string {
+/** Acrescenta (ou troca) parâmetros do Opus no SDP. */
+export function opusParams(sdp: string, params: Record<string, string | number>): string {
   const pt = sdp.match(/^a=rtpmap:(\d+) opus\/48000/im)?.[1];
   if (!pt) return sdp;
   const fmtp = new RegExp(`^(a=fmtp:${pt} )([^\\r\\n]*)`, "m");
+  const merge = (current: string) => {
+    const map = new Map(current.split(";").filter(Boolean).map((kv) => {
+      const [k, ...v] = kv.trim().split("=");
+      return [k!, v.join("=")] as [string, string];
+    }));
+    for (const [k, v] of Object.entries(params)) map.set(k, String(v));
+    return [...map].map(([k, v]) => `${k}=${v}`).join(";");
+  };
   if (!fmtp.test(sdp)) {
-    return sdp.replace(new RegExp(`^(a=rtpmap:${pt} [^\\r\\n]*)`, "m"), `$1\r\na=fmtp:${pt} stereo=1;sprop-stereo=1`);
+    return sdp.replace(new RegExp(`^(a=rtpmap:${pt} [^\\r\\n]*)`, "m"), `$1\r\na=fmtp:${pt} ${merge("")}`);
   }
-  return sdp.replace(fmtp, (line, head: string, params: string) =>
-    /(^|;)\s*stereo=1/.test(params) ? line : `${head}${params};stereo=1;sprop-stereo=1`);
+  return sdp.replace(fmtp, (_line, head: string, current: string) => `${head}${merge(current)}`);
 }
+
+/** O WebRTC assume Opus mono se o SDP não disser o contrário. */
+export const stereoOpus = (sdp: string) => opusParams(sdp, { stereo: 1, "sprop-stereo": 1 });
+
+/**
+ * Voz: mono, até 40 kbps e DTX, que quase não envia nada no silêncio. O DTX
+ * ainda manda um pacote a cada 400 ms, o bastante para o SFU não descartar a
+ * track de quem ficou mutado.
+ */
+export const voiceOpus = (sdp: string) => opusParams(sdp, { usedtx: 1, maxaveragebitrate: 40_000, useinbandfec: 1 });
 
 /** Acima disso, um upload fraco engasgaria no primeiro segundo. */
 const MAX_START_KBPS = 2500;
