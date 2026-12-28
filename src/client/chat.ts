@@ -1,0 +1,205 @@
+import { batch, computed, signal } from "@preact/signals";
+import {
+  CHAT_CHANNELS, FILE_MAX, isFileType,
+  type ChatChannel, type ChatMessage, type FileType, type ServerMessage,
+} from "../shared/protocol";
+import type { Request } from "./socket";
+
+/** Arquivo pronto para ir junto com a mensagem. */
+export interface Attachment {
+  blob: Blob;
+  type: FileType;
+  name: string;
+  w: number;
+  h: number;
+  /** Endereço local para a prévia; liberar com `URL.revokeObjectURL`. */
+  preview: string;
+}
+
+/** Lado maior de uma foto depois de reduzida. */
+const MAX_SIDE = 2560;
+/** Fotos maiores que isso são recomprimidas mesmo sem passar do tamanho. */
+const RECOMPRESS_OVER = 1.5 * 1024 * 1024;
+
+type ByChannel<T> = Record<ChatChannel, T>;
+const empty = <T,>(make: () => T) => Object.fromEntries(CHAT_CHANNELS.map((c) => [c, make()])) as ByChannel<T>;
+
+/** O chat da sala: mensagens de cada canal, o que falta ler e o envio de arquivos. */
+export class ChatClient {
+  readonly messages = signal<ByChannel<ChatMessage[]>>(empty(() => []));
+  /** Canais com mensagens mais antigas no servidor. */
+  readonly more = signal<ReadonlySet<ChatChannel>>(new Set());
+  /** Canal aberto no painel, ou nenhum. */
+  readonly open = signal<ChatChannel | null>(null);
+  /** Última mensagem lida de cada canal (fica salva no navegador). */
+  readonly read = signal<ByChannel<number>>(empty(() => 0));
+  readonly unread = computed(() => {
+    const me = this.deps.me();
+    const read = this.read.value;
+    const all = this.messages.value;
+    return Object.fromEntries(CHAT_CHANNELS.map((c) => [
+      c, all[c].filter((m) => m.id > read[c] && m.author !== me).length,
+    ])) as ByChannel<number>;
+  });
+  readonly totalUnread = computed(() => Object.values(this.unread.value).reduce((a, b) => a + b, 0));
+
+  private readKey: string;
+
+  constructor(private deps: { room: string; token: string; request: Request; me(): string }) {
+    this.readKey = `chatRead:${deps.room}`;
+    try {
+      this.read.value = { ...this.read.value, ...JSON.parse(localStorage.getItem(this.readKey) ?? "{}") };
+    } catch {
+      // Valor salvo estragado: começa do zero.
+    }
+    const last = localStorage.getItem("chatOpen");
+    if (last && matchMedia("(min-width: 80rem)").matches && CHAT_CHANNELS.includes(last as ChatChannel)) {
+      this.open.value = last as ChatChannel;
+    }
+  }
+
+  receive(msg: Extract<ServerMessage, { t: "chat" | "unchat" }>) {
+    if (msg.t === "unchat") {
+      const next = { ...this.messages.value };
+      for (const c of CHAT_CHANNELS) next[c] = next[c].filter((m) => m.id !== msg.id);
+      this.messages.value = next;
+      return;
+    }
+    batch(() => {
+      const next = msg.replace ? empty<ChatMessage[]>(() => []) : { ...this.messages.value };
+      for (const m of msg.messages) {
+        const list = next[m.channel];
+        if (!list || list.some((x) => x.id === m.id)) continue;
+        next[m.channel] = [...list, m];
+      }
+      this.messages.value = next;
+      if (msg.more) this.more.value = new Set(msg.more);
+      // Quem está com o canal aberto e a página à vista já leu.
+      const open = this.open.value;
+      if (open && !document.hidden) this.markRead(open);
+    });
+  }
+
+  show(channel: ChatChannel | null) {
+    this.open.value = channel;
+    if (channel) {
+      localStorage.setItem("chatOpen", channel);
+      localStorage.setItem("chatLast", channel);
+      this.markRead(channel);
+    } else {
+      localStorage.removeItem("chatOpen");
+    }
+  }
+
+  markRead(channel: ChatChannel) {
+    const last = this.messages.value[channel].at(-1)?.id ?? 0;
+    if (last <= this.read.value[channel]) return;
+    this.read.value = { ...this.read.value, [channel]: last };
+    localStorage.setItem(this.readKey, JSON.stringify(this.read.value));
+  }
+
+  async older(channel: ChatChannel) {
+    const before = this.messages.value[channel][0]?.id ?? Number.MAX_SAFE_INTEGER;
+    const { messages, more } = await this.deps.request("history", { channel, before });
+    const known = new Set(this.messages.value[channel].map((m) => m.id));
+    batch(() => {
+      this.messages.value = {
+        ...this.messages.value,
+        [channel]: [...messages.filter((m) => !known.has(m.id)), ...this.messages.value[channel]],
+      };
+      const next = new Set(this.more.value);
+      if (more) next.add(channel);
+      else next.delete(channel);
+      this.more.value = next;
+    });
+  }
+
+  async send(channel: ChatChannel, text: string, attachment: Attachment | null) {
+    let file: string | null = null;
+    if (attachment) file = await this.upload(attachment);
+    await this.deps.request("say", {
+      channel, text, file,
+      w: attachment?.w ?? 0, h: attachment?.h ?? 0, name: attachment?.name ?? "",
+    });
+  }
+
+  remove(id: number) {
+    return this.deps.request("unsay", { id });
+  }
+
+  fileUrl(id: string) {
+    return `/api/rooms/${this.deps.room}/files/${id}`;
+  }
+
+  private async upload(a: Attachment) {
+    const res = await fetch(`/api/rooms/${this.deps.room}/files`, {
+      method: "POST",
+      headers: { "Content-Type": a.type, "X-Token": this.deps.token },
+      body: a.blob,
+    });
+    const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
+    if (!res.ok || !body.id) throw new Error(body.error ?? "Não foi possível enviar o arquivo");
+    return body.id;
+  }
+}
+
+/**
+ * Confere o arquivo e reduz fotos grandes. Fotos JPEG sempre passam pelo
+ * canvas: isso também tira os metadados, como o local onde foram tiradas.
+ */
+export async function prepare(file: File): Promise<Attachment> {
+  const type = file.type === "image/jpg" ? "image/jpeg" : file.type;
+  if (!isFileType(type)) throw new Error("Dá para enviar imagens, GIFs e vídeos MP4 ou WebM.");
+  if (type.startsWith("video/")) {
+    if (file.size > FILE_MAX) throw new Error("O vídeo passa de 10 MB.");
+    const { w, h } = await videoSize(file);
+    return { blob: file, type, name: file.name, w, h, preview: URL.createObjectURL(file) };
+  }
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new Error("Não foi possível abrir essa imagem.");
+  });
+  let { width: w, height: h } = bitmap;
+  let blob: Blob = file;
+  let outType: FileType = type;
+  const still = type === "image/jpeg" || type === "image/png";
+  if (still && (type === "image/jpeg" || file.size > RECOMPRESS_OVER || Math.max(w, h) > MAX_SIDE)) {
+    const scale = Math.min(1, MAX_SIDE / Math.max(w, h));
+    w = Math.round(w * scale);
+    h = Math.round(h * scale);
+    const canvas = new OffscreenCanvas(w, h);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, w, h);
+    blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.85 });
+    // Navegadores que não sabem gerar WebP devolvem PNG; aí JPEG sai menor.
+    if (blob.type !== "image/webp") blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 });
+    outType = blob.type as FileType;
+  }
+  bitmap.close();
+  if (blob.size > FILE_MAX) throw new Error("A imagem passa de 10 MB.");
+  const name = outType === type ? file.name : file.name.replace(/\.[^.]*$/, "") + (outType === "image/webp" ? ".webp" : ".jpg");
+  return { blob, type: outType, name, w, h, preview: URL.createObjectURL(blob) };
+}
+
+function videoSize(file: Blob) {
+  return new Promise<{ w: number; h: number }>((ok) => {
+    const video = document.createElement("video");
+    const url = URL.createObjectURL(file);
+    const done = (w = 0, h = 0) => {
+      URL.revokeObjectURL(url);
+      ok({ w, h });
+    };
+    video.preload = "metadata";
+    video.onloadedmetadata = () => done(video.videoWidth, video.videoHeight);
+    video.onerror = () => done();
+    video.src = url;
+  });
+}
+
+/** Link de página do GIPHY vira o link direto do GIF, para aparecer no chat. */
+export function gifUrl(text: string) {
+  const url = URL.parse(text.trim());
+  if (!url || url.protocol !== "https:" || /\s/.test(text.trim())) return null;
+  const giphy = url.hostname.endsWith("giphy.com") && url.pathname.match(/^\/(?:gifs|stickers)\/(?:[\w-]*-)?(\w+)\/?$/);
+  if (giphy) return `https://media.giphy.com/media/${giphy[1]}/giphy.gif`;
+  if (/\.(gif|png|jpe?g|webp|avif)$/i.test(url.pathname)) return url.href;
+  return null;
+}

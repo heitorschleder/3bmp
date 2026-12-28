@@ -1,5 +1,6 @@
 import { batch, computed, signal } from "@preact/signals";
 import { CLOSE_BAD_LINK, CLOSE_FULL, CLOSE_REPLACED, type IceServer, type Layer, type Peer, type ServerMessage, type UsageStatus } from "../shared/protocol";
+import { ChatClient } from "./chat";
 import { AudioSourceError, Publisher } from "./publisher";
 import { describe, report } from "./report";
 import type { Settings } from "./quality";
@@ -32,6 +33,7 @@ export class RoomClient {
   readonly usage = signal<UsageStatus | null>(null);
   publisher: Publisher | null = null;
   readonly voice: Voice;
+  readonly chat: ChatClient;
 
   private iceServers: IceServer[] = [];
   private gone = new Map<string, number>();
@@ -49,6 +51,7 @@ export class RoomClient {
       message: (m) => this.receive(m),
       closed: (code) => this.disconnected(code),
     });
+    this.chat = new ChatClient({ room: id, token, request: this.socket.request, me: () => this.me.value });
     this.voice = new Voice({
       request: this.socket.request,
       ice: () => this.iceServers,
@@ -208,6 +211,8 @@ export class RoomClient {
       void this.republish();
       this.voice.resume();
       this.reconcile();
+    } else if (msg.t === "chat" || msg.t === "unchat") {
+      this.chat.receive(msg);
     } else if (msg.t === "state") {
       this.peers.value = msg.peers;
       if (this.status.value !== "open") return;
@@ -293,7 +298,11 @@ export class RoomClient {
           if (!this.peers.value.find((p) => p.id === peer)?.share?.audio) w.suspend();
         }
       }, HIDDEN_GRACE);
-    } else if (this.suspended) {
+    } else {
+      const open = this.chat.open.value;
+      if (open) this.chat.markRead(open);
+    }
+    if (!document.hidden && this.suspended) {
       this.suspended = false;
       this.reconcile();
     }

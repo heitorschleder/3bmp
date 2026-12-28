@@ -54,6 +54,12 @@ Quem passa `VOICE_IDLE_MINUTES` (30 por padrão, no `wrangler.jsonc`) sem falar 
 
 Apertar para falar não existe: o navegador só recebe teclas com a aba em foco.
 
+### Chat de texto
+
+Toda sala tem o canal de texto `bate-papo` e um chat para cada canal de voz. Dá para colar, arrastar ou anexar imagens, GIFs e vídeos MP4 ou WebM de até 10 MB, e links do GIPHY ou de imagens aparecem como imagem. Fotos JPEG e PNG grandes são reduzidas no navegador antes do envio, e o JPEG perde os metadados (como o local da foto).
+
+O histórico fica no SQLite do Durable Object da sala: as últimas 2000 mensagens de cada canal e até 300 MB de arquivos, que somem depois de 60 dias ou quando o espaço acaba (a mensagem fica, sem o arquivo). Quem escreveu pode apagar a própria mensagem.
+
 ## Como funciona
 
 ```

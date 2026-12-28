@@ -1,8 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import {
-  CLOSE_BAD_REQUEST, CLOSE_FULL, CLOSE_REPLACED, cleanNick, isLayer, isVoiceChannel,
+  CLOSE_BAD_REQUEST, CLOSE_FULL, CLOSE_REPLACED, FILE_ID, FILE_MAX, cleanNick, isChatChannel, isFileType, isLayer, isVoiceChannel,
   type ClientMessage, type Layer, type Op, type Peer, type Requests, type ServerMessage, type ShareInfo, type VoiceInfo,
 } from "../shared/protocol";
+import { Chat } from "./chat";
 import type { Env } from "./index";
 import { Sfu } from "./sfu";
 import { usage } from "./usage";
@@ -16,18 +17,22 @@ const MAX_MESSAGE = 64 * 1024;
 const MAX_WATCHES = 12;
 
 /**
- * Uma sala. Todo o estado fica anexado aos próprios WebSockets: nada vai para
- * disco, a sala hiberna entre mensagens e some quando a última pessoa sai.
+ * Uma sala. Quem está nela e o que transmite fica anexado aos próprios
+ * WebSockets, e a sala hiberna entre mensagens. Só o chat vai para o disco.
  */
 export class Room extends DurableObject<Env> {
   private sfu = new Sfu(this.env);
+  private chat: Chat;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    this.chat = new Chat(ctx.storage.sql);
   }
 
-  override async fetch() {
+  override async fetch(request: Request) {
+    const file = new URL(request.url).pathname.match(/\/files(?:\/([^/]+))?$/);
+    if (file) return file[1] ? this.download(file[1]) : this.upload(request);
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     return new Response(null, { status: 101, webSocket: client });
@@ -82,6 +87,39 @@ export class Room extends DurableObject<Env> {
     this.broadcast();
     const [iceServers, status] = await Promise.all([this.sfu.iceServers(), usage(this.env).status()]);
     send(ws, { t: "welcome", id, iceServers, usage: status, voiceIdleMinutes: Number(this.env.VOICE_IDLE_MINUTES) || 30 });
+    send(ws, { t: "chat", replace: true, ...this.chat.recent() });
+  }
+
+  /** Arquivo para o chat. Só quem está na sala envia: o token é o mesmo do WebSocket. */
+  private async upload(request: Request) {
+    const token = request.headers.get("X-Token") ?? "";
+    const type = request.headers.get("Content-Type") ?? "";
+    const author = token.length >= 16 ? await hash(token) : "";
+    if (!author || !this.members().some(([, m]) => m.id === author)) return fail(403, "Entre na sala para enviar arquivos.");
+    if (!isFileType(type)) return fail(415, "Esse tipo de arquivo não é aceito.");
+    if (Number(request.headers.get("Content-Length") ?? 0) > FILE_MAX) return fail(413, "O arquivo passa de 10 MB.");
+    const data = await request.arrayBuffer();
+    if (data.byteLength > FILE_MAX) return fail(413, "O arquivo passa de 10 MB.");
+    try {
+      return Response.json({ id: this.chat.store(type, data, author) });
+    } catch (e) {
+      return fail(400, e instanceof Error ? e.message : "Arquivo inválido");
+    }
+  }
+
+  private download(id: string) {
+    const file = FILE_ID.test(id) ? this.chat.file(id) : null;
+    if (!file) return fail(404, "Arquivo apagado.");
+    return new Response(file.body, {
+      headers: {
+        "Content-Type": file.type,
+        // O id nunca muda de conteúdo; e o arquivo nunca roda como página.
+        "Cache-Control": "private, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Content-Disposition": "inline",
+      },
+    });
   }
 
   private leave(ws: WebSocket) {
@@ -210,6 +248,29 @@ export class Room extends DurableObject<Env> {
       return {};
     },
 
+    say: async (ws, { channel, text, file, w, h, name }) => {
+      const me = member(ws)!;
+      if (!isChatChannel(channel) || typeof text !== "string" || (file !== null && (typeof file !== "string" || !FILE_ID.test(file)))) {
+        throw new Error("Pedido inválido");
+      }
+      const size = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) < 100_000 ? (v as number) : 0);
+      const fileName = typeof name === "string" ? [...name.replace(/\p{C}/gu, "")].slice(0, 120).join("") : "";
+      const message = this.chat.add(channel, me.id, me.nick, text, file ? { id: file, w: size(w), h: size(h), name: fileName } : null);
+      for (const [other] of this.members()) send(other, { t: "chat", messages: [message] });
+      return {};
+    },
+
+    unsay: async (ws, { id }) => {
+      if (!Number.isInteger(id) || !this.chat.remove(id, member(ws)!.id)) throw new Error("Não foi possível apagar a mensagem");
+      for (const [other] of this.members()) send(other, { t: "unchat", id });
+      return {};
+    },
+
+    history: async (_ws, { channel, before }) => {
+      if (!isChatChannel(channel) || !Number.isInteger(before)) throw new Error("Pedido inválido");
+      return this.chat.page(channel, before);
+    },
+
     usage: async (_ws, { bytes }) => {
       if (typeof bytes !== "number" || !(bytes >= 0)) throw new Error("Pedido inválido");
       return bytes > 0 ? usage(this.env).add(bytes) : usage(this.env).status();
@@ -252,6 +313,8 @@ export class Room extends DurableObject<Env> {
     for (const [ws] of all) send(ws, { t: "state", peers });
   }
 }
+
+const fail = (status: number, error: string) => Response.json({ error }, { status });
 
 const str = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 

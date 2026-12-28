@@ -276,9 +276,9 @@ try {
     }
     return out;
   });
-  await ana.getByRole("button", { name: "Geral" }).click();
-  await beto.getByRole("button", { name: "Geral" }).click();
-  await caio.getByRole("button", { name: "Partida" }).click();
+  await ana.getByRole("button", { name: /^Geral/ }).click();
+  await beto.getByRole("button", { name: /^Geral/ }).click();
+  await caio.getByRole("button", { name: /^Partida/ }).click();
   await ana.getByText("Conectado em Geral").waitFor();
   await caio.getByText("Conectado em Partida").waitFor();
   await until("Beto vê Ana e ele em Geral, e Caio em Partida", async () => ({
@@ -314,6 +314,78 @@ try {
   await caio.getByRole("button", { name: "Sair do canal de voz" }).click();
   await beto.getByRole("button", { name: "Sair do canal de voz" }).click();
   await until("canais vazios", () => inChannel(ana, "Geral"), (l) => l.length === 0);
+
+  console.log("Chat");
+  ana.on("dialog", (d) => void d.accept());
+  beto.on("dialog", (d) => void d.accept());
+  const said = (page: Page) => page.getByRole("log", { name: "Mensagens" }).getByRole("article");
+  await beto.getByRole("button", { name: "bate-papo" }).click();
+  await beto.getByLabel("Mensagem para bate-papo").fill("olá, pessoal");
+  await beto.getByLabel("Mensagem para bate-papo").press("Enter");
+  await caio.getByRole("button", { name: /^bate-papo.*1 mensagem nova/ }).waitFor();
+  console.log("  ok  Caio vê 1 mensagem nova no bate-papo");
+  await caio.getByRole("button", { name: /^bate-papo/ }).click();
+  await said(caio).filter({ hasText: "olá, pessoal" }).waitFor();
+  await until("ao abrir, a mensagem conta como lida", () => caio.getByRole("button", { name: /mensagem nova/ }).count(), (n) => n === 0, 5000);
+  // Foto grande: vai reduzida e em WebP.
+  const photo = await caio.evaluate(async () => {
+    const c = new OffscreenCanvas(3000, 2000);
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#c63"; g.fillRect(0, 0, 3000, 2000); g.fillStyle = "#fff"; g.fillRect(500, 500, 1000, 600);
+    const b = await c.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+    return [...new Uint8Array(await b.arrayBuffer())];
+  });
+  await caio.locator('input[type="file"]').setInputFiles({ name: "foto.jpg", mimeType: "image/jpeg", buffer: Buffer.from(photo) });
+  await caio.getByRole("img", { name: "foto.webp" }).waitFor();
+  await caio.getByLabel("Mensagem para bate-papo").fill("olha isso");
+  await caio.getByRole("button", { name: "Enviar", exact: true }).click();
+  await ana.getByRole("button", { name: /^bate-papo/ }).click();
+  const image = await until("Ana vê a foto reduzida", () => ana.evaluate(() => {
+    const img = document.querySelector<HTMLImageElement>('[role="log"] img[alt="foto.webp"]');
+    return { w: img?.naturalWidth ?? 0, h: img?.naturalHeight ?? 0, src: img?.getAttribute("src") ?? "" };
+  }), (v) => v.w === 2560 && v.h === 1707);
+  const served = await ana.evaluate(async (src) => {
+    const r = await fetch(src);
+    return { type: r.headers.get("content-type"), nosniff: r.headers.get("x-content-type-options"), status: r.status };
+  }, image.src);
+  assert.deepEqual(served, { type: "image/webp", nosniff: "nosniff", status: 200 });
+  // GIF vai como está, para continuar animado.
+  const gif = Buffer.from("R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==", "base64");
+  await ana.locator('input[type="file"]').setInputFiles({ name: "risada.gif", mimeType: "image/gif", buffer: gif });
+  await ana.getByRole("img", { name: "risada.gif" }).waitFor();
+  await ana.getByLabel("Mensagem para bate-papo").press("Enter");
+  await until("Beto recebe o GIF", () => beto.evaluate(() =>
+    document.querySelector<HTMLImageElement>('[role="log"] img[alt="risada.gif"]')?.naturalWidth ?? 0), (w) => w === 1);
+  // Chat de um canal de voz é separado do bate-papo.
+  await ana.getByRole("button", { name: "Chat de Partida" }).click();
+  await ana.getByLabel("Mensagem para chat de Partida").fill("bora uma?");
+  await ana.getByLabel("Mensagem para chat de Partida").press("Enter");
+  await caio.getByRole("button", { name: /^Chat de Partida, 1 mensagem nova/ }).waitFor();
+  assert.equal(await said(beto).filter({ hasText: "bora uma?" }).count(), 0, "mensagem do chat de Partida não aparece no bate-papo");
+  console.log("  ok  chat de Partida separado do bate-papo");
+  if (shots) {
+    await beto.screenshot({ path: `${shots}/10-chat.png` });
+    await beto.setViewportSize({ width: 390, height: 800 });
+    await beto.screenshot({ path: `${shots}/11-chat-celular.png` });
+    await beto.setViewportSize({ width: 1280, height: 800 });
+  }
+  await said(beto).filter({ hasText: "olá, pessoal" }).hover();
+  await beto.getByRole("button", { name: "Apagar mensagem" }).first().click();
+  await until("mensagem apagada some para todos", () => said(caio).filter({ hasText: "olá, pessoal" }).count(), (n) => n === 0);
+  // Quem chega depois vê o histórico.
+  const duda = await person("Duda", link);
+  await duda.getByRole("button", { name: /^bate-papo/ }).click();
+  await until("Duda vê o histórico", () => said(duda).count(), (n) => n === 2);
+  await duda.context().close();
+  const refused = await beto.evaluate(async () => {
+    const r = await fetch(location.pathname.replace("/s/", "/api/rooms/") + "/files", {
+      method: "POST", headers: { "Content-Type": "image/gif", "X-Token": crypto.randomUUID() }, body: "GIF89a",
+    });
+    return r.status;
+  });
+  assert.equal(refused, 403, "quem não está na sala não envia arquivo");
+  console.log("  ok  envio de quem não está na sala é recusado");
+  await until("Ana saiu da lista de Duda", () => ana.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 3);
 
   console.log("Saída");
   await ana.getByRole("button", { name: "Sair" }).click();

@@ -44,8 +44,9 @@ export default {
     if (url.pathname === "/api/log" && request.method === "POST") return log(request, env, url);
     if (url.pathname === "/api/usage" && request.method === "GET") return Response.json(await usage(env).status());
 
-    const id = url.pathname.match(/^\/api\/rooms\/([^/]+)$/)?.[1];
+    const [, id, files] = url.pathname.match(/^\/api\/rooms\/([^/]+)(\/files(?:\/[^/]+)?)?$/) ?? [];
     if (!id || !ROOM_ID.test(id)) return fail(404, "Não encontrado.");
+    if (files) return file(request, env, keys, id, url);
     if (request.headers.get("Upgrade") !== "websocket") return fail(426, "Esperava um WebSocket.");
     // Outros sites não podem usar a sala (e a sua franquia) pelo navegador do visitante.
     const origin = request.headers.get("Origin");
@@ -54,6 +55,18 @@ export default {
     return env.ROOMS.get(env.ROOMS.idFromName(id)).fetch(request);
   },
 } satisfies ExportedHandler<Env>;
+
+/**
+ * Arquivos do chat. Ler só exige o link da sala (é o que a tag <img> consegue
+ * mandar); enviar exige também estar na sala.
+ */
+async function file(request: Request, env: Env, keys: Keys, id: string, url: URL) {
+  const upload = url.pathname.endsWith("/files");
+  if (upload ? request.method !== "POST" : request.method !== "GET") return fail(405, "Método não permitido.");
+  if (upload && URL.parse(request.headers.get("Origin") ?? "")?.host !== url.host) return fail(403, "Origem não permitida.");
+  if (!(await isRoomId(id, keys))) return fail(404, "Não encontrado.");
+  return env.ROOMS.get(env.ROOMS.idFromName(id)).fetch(request);
+}
 
 async function create(request: Request, env: Env, keys: Keys) {
   const ip = request.headers.get("CF-Connecting-IP") ?? "local";

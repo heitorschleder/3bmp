@@ -1,12 +1,14 @@
-import { ActivityIcon, LinkIcon, LogOutIcon, MonitorUpIcon, MonitorXIcon } from "lucide-react";
+import { ActivityIcon, LinkIcon, MessageSquareIcon, LogOutIcon, MonitorUpIcon, MonitorXIcon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { avatar } from "../bitmap";
+import { TEXT_CHANNEL, type ChatChannel } from "../../shared/protocol";
 import type { RoomClient } from "../room";
 import { CrestLayout } from "./App";
 import { ClosedTile, OwnTile, WatchTile } from "./Tile";
-import { VoicePanel } from "./VoicePanel";
+import { ChatPanel } from "./ChatPanel";
+import { Unread, VoicePanel } from "./VoicePanel";
 
 const canShare = !!navigator.mediaDevices?.getDisplayMedia;
 const COLUMNS: Record<number, string> = { 1: "grid-cols-1", 2: "sm:grid-cols-2", 3: "sm:grid-cols-2", 4: "sm:grid-cols-2" };
@@ -40,6 +42,7 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
   const sharing = room.sharing.value;
   const usage = room.usage.value;
   const showUsage = usage && (stats || usage.used >= usage.limit * 0.8);
+  const chatChannel = room.chat.open.value;
 
   useEffect(() => {
     if (!notice) return;
@@ -110,7 +113,7 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
   const columns = COLUMNS[tiles] ?? (tiles <= 9 ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-4");
 
   return (
-    <div class="grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto]">
+    <div class={`grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[minmax(0,1fr)_auto] ${chatChannel ? "md:grid-cols-[15rem_minmax(0,1fr)_20rem] xl:grid-cols-[15rem_minmax(0,1fr)_24rem]" : "md:grid-cols-[15rem_minmax(0,1fr)]"}`}>
       <div class="grid min-h-0 max-md:max-h-60">
         <VoicePanel room={room} />
       </div>
@@ -136,6 +139,7 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
           </div>
         )}
       </main>
+      {chatChannel && <ChatPanel room={room} channel={chatChannel} />}
 
       <footer class="col-span-full flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t bg-card px-3 py-2">
         <div class="flex min-w-0 flex-[1_1_16rem] items-center gap-4">
@@ -152,6 +156,10 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
         </div>
         <div class="flex flex-wrap items-center gap-1.5 max-sm:w-full max-sm:[&>*]:flex-1">
           {showUsage && <UsageMeter {...usage} />}
+          <Button variant="ghost" aria-pressed={!!chatChannel} className="aria-pressed:bg-accent"
+            onClick={() => room.chat.show(chatChannel ? null : (localStorage.getItem("chatLast") as ChatChannel | null) ?? TEXT_CHANNEL)}>
+            <MessageSquareIcon />Chat<Unread count={room.chat.totalUnread.value} />
+          </Button>
           <Button variant="ghost" onClick={copy}><LinkIcon />Copiar link</Button>
           <Button variant="ghost" aria-pressed={stats} onClick={() => setStats(!stats)} className="aria-pressed:bg-accent">
             <ActivityIcon />Estatísticas

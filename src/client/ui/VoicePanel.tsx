@@ -1,13 +1,13 @@
-import { HeadphoneOffIcon, HeadphonesIcon, MicIcon, MicOffIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
+import { HashIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { VOICE_CHANNELS, type Peer, type VoiceChannel } from "../../shared/protocol";
+import { TEXT_CHANNEL, VOICE_CHANNELS, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
 import { avatar } from "../bitmap";
 import type { RoomClient } from "../room";
 import { storedVoiceVolume } from "../voice";
 
-/** Canais de voz da sala, no estilo do Discord: clique no canal para entrar. */
+/** Canais da sala, no estilo do Discord: o de texto abre o chat, e um de voz entra nele. */
 export function VoicePanel({ room }: { room: RoomClient }) {
   const voice = room.voice;
   const me = room.me.value;
@@ -18,15 +18,29 @@ export function VoicePanel({ room }: { room: RoomClient }) {
   const open = room.status.value === "open";
 
   return (
-    <aside class="flex min-h-0 flex-col border-b bg-card md:border-r md:border-b-0" aria-label="Canais de voz">
-      <h2 class="px-3 pt-3 pb-1 text-sm font-medium text-muted-foreground">Canais de voz</h2>
-      <ul class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+    <aside class="flex min-h-0 flex-col border-b bg-card md:border-r md:border-b-0" aria-label="Canais">
+      <div class="min-h-0 flex-1 overflow-y-auto">
+      <h2 class="px-3 pt-3 pb-1 text-sm font-medium text-muted-foreground">Canais de texto</h2>
+      <ul class="px-2 pb-1">
+        <li class="grid">
+          <button type="button" aria-current={room.chat.open.value === TEXT_CHANNEL ? "true" : undefined}
+            onClick={() => room.chat.show(room.chat.open.value === TEXT_CHANNEL ? null : TEXT_CHANNEL)}
+            class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent aria-[current]:bg-accent aria-[current]:font-medium">
+            <HashIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            {TEXT_CHANNEL}
+            <Unread count={room.chat.unread.value[TEXT_CHANNEL]} />
+          </button>
+        </li>
+      </ul>
+      <h2 class="px-3 pt-2 pb-1 text-sm font-medium text-muted-foreground">Canais de voz</h2>
+      <ul class="px-2 pb-2">
         {VOICE_CHANNELS.map((channel) => (
           <Channel key={channel} channel={channel} here={mine === channel} disabled={!open}
             members={peers.filter((p) => p.voice?.channel === channel)}
             me={me} speaking={speaking} room={room} />
         ))}
       </ul>
+      </div>
 
       {voice.idleWarning.value && (
         <div role="alert" class="mx-2 mb-2 grid gap-2 rounded-md border border-destructive/60 p-2 text-sm">
@@ -67,19 +81,50 @@ function Channel({ channel, here, disabled, members, me, speaking, room }: {
 }) {
   return (
     <li class="grid">
-      <button type="button" disabled={disabled} aria-current={here ? "true" : undefined}
-        onClick={() => void room.voice.join(channel)}
-        class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent disabled:opacity-50 aria-[current]:bg-accent aria-[current]:font-medium">
-        <Volume2Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        {channel}
-        {members.length > 0 && <span class="ml-auto text-xs text-muted-foreground tabular-nums">{members.length}</span>}
-      </button>
+      <div class="flex items-center gap-0.5">
+        <button type="button" disabled={disabled} aria-current={here ? "true" : undefined}
+          onClick={() => void room.voice.join(channel)}
+          class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent disabled:opacity-50 aria-[current]:bg-accent aria-[current]:font-medium">
+          <Volume2Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          {channel}
+          {members.length > 0 && <span class="ml-auto text-xs text-muted-foreground tabular-nums">{members.length}</span>}
+        </button>
+        <ChatButton room={room} channel={channel} />
+      </div>
       {members.length > 0 && (
         <ul class="grid gap-0.5 pb-1 pl-6" aria-label={`Em ${channel}`}>
           {members.map((p) => <Member key={p.id} peer={p} self={p.id === me} talking={speaking.has(p.id)} room={room} />)}
         </ul>
       )}
     </li>
+  );
+}
+
+/** Abre o chat de um canal de voz, com o número de mensagens não lidas. */
+function ChatButton({ room, channel }: { room: RoomClient; channel: ChatChannel }) {
+  const open = room.chat.open.value === channel;
+  const unread = room.chat.unread.value[channel];
+  const label = `Chat de ${channel}${unread ? `, ${unread} ${unread === 1 ? "mensagem nova" : "mensagens novas"}` : ""}`;
+  return (
+    <button type="button" aria-label={label} title={`Chat de ${channel}`} aria-pressed={open}
+      onClick={() => room.chat.show(open ? null : channel)}
+      class="relative grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground">
+      <MessageSquareIcon className="size-4" aria-hidden />
+      {unread > 0 && (
+        <span aria-hidden class="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-destructive px-1 text-[0.625rem] leading-4 font-medium text-white tabular-nums">
+          {unread > 99 ? "99+" : unread}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function Unread({ count }: { count: number }) {
+  if (!count) return null;
+  return (
+    <span class="ml-auto min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs leading-5 font-medium text-white tabular-nums">
+      {count > 99 ? "99+" : count}<span class="sr-only"> {count === 1 ? "mensagem nova" : "mensagens novas"}</span>
+    </span>
   );
 }
 

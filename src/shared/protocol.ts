@@ -24,6 +24,44 @@ export interface VoiceInfo {
   deaf: boolean;
 }
 
+/**
+ * Canais de texto: um canal só de texto e um chat para cada canal de voz.
+ * A chave do chat de um canal de voz é o próprio nome do canal.
+ */
+export const TEXT_CHANNEL = "bate-papo";
+export const CHAT_CHANNELS = [TEXT_CHANNEL, ...VOICE_CHANNELS] as const;
+export type ChatChannel = (typeof CHAT_CHANNELS)[number];
+export const isChatChannel = (v: unknown): v is ChatChannel => CHAT_CHANNELS.includes(v as ChatChannel);
+
+export const CHAT_TEXT_MAX = 2000;
+/** Tamanho máximo de um arquivo enviado no chat. */
+export const FILE_MAX = 10 * 1024 * 1024;
+export const FILE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "video/mp4", "video/webm"] as const;
+export type FileType = (typeof FILE_TYPES)[number];
+export const isFileType = (v: unknown): v is FileType => FILE_TYPES.includes(v as FileType);
+export const FILE_ID = /^[a-f0-9]{24}$/;
+
+export interface ChatFile {
+  id: string;
+  type: FileType;
+  name: string;
+  /** Dimensões da imagem ou do vídeo, para reservar o espaço antes de carregar. */
+  w: number;
+  h: number;
+}
+
+export interface ChatMessage {
+  id: number;
+  channel: ChatChannel;
+  /** Id público de quem escreveu (o mesmo de `Peer.id`). */
+  author: string;
+  nick: string;
+  text: string;
+  file: ChatFile | null;
+  /** Milissegundos desde 1970. */
+  at: number;
+}
+
 export interface Peer {
   id: string;
   nick: string;
@@ -53,6 +91,12 @@ export interface Requests {
    */
   listen: { in: { peer: string }; out: { sdp: string; session: string } };
   listenAnswer: { in: { session: string; sdp: string }; out: {} };
+  /** Escreve no chat. `file` é o id devolvido pelo envio do arquivo (POST /api/rooms/:sala/files). */
+  say: { in: { channel: ChatChannel; text: string; file: string | null; w: number; h: number; name: string }; out: {} };
+  /** Apaga uma mensagem sua. */
+  unsay: { in: { id: number }; out: {} };
+  /** Mensagens mais antigas que `before`, da mais antiga para a mais nova. */
+  history: { in: { channel: ChatChannel; before: number }; out: { messages: ChatMessage[]; more: boolean } };
   /** Bytes de vídeo recebidos desde o último relatório; devolve o total do mês. */
   usage: { in: { bytes: number }; out: UsageStatus };
 }
@@ -72,6 +116,9 @@ export type ClientMessage =
 export type ServerMessage =
   | { t: "welcome"; id: string; iceServers: IceServer[]; usage: UsageStatus; voiceIdleMinutes: number }
   | { t: "state"; peers: Peer[] }
+  /** Ao entrar, as últimas mensagens de cada canal (`replace`); depois, cada mensagem nova. */
+  | { t: "chat"; messages: ChatMessage[]; replace?: boolean; more?: ChatChannel[] }
+  | { t: "unchat"; id: number }
   | { t: "res"; n: number; data: unknown }
   | { t: "err"; n: number; error: string };
 
