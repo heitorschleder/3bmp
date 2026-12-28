@@ -1,13 +1,14 @@
-import { ActivityIcon, LinkIcon, MessageSquareIcon, LogOutIcon, MonitorUpIcon, MonitorXIcon } from "lucide-react";
+import { ActivityIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, LogOutIcon, MonitorUpIcon, MonitorXIcon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { avatar } from "../bitmap";
 import { TEXT_CHANNEL, type ChatChannel } from "../../shared/protocol";
 import type { RoomClient } from "../room";
 import { CrestLayout } from "./App";
 import { ClosedTile, OwnTile, WatchTile } from "./Tile";
+import { Banner, BannerDialog } from "./Banner";
 import { ChatPanel } from "./ChatPanel";
+import { Avatar, TagDots, UserCard } from "./People";
 import { Unread, VoicePanel } from "./VoicePanel";
 
 const canShare = !!navigator.mediaDevices?.getDisplayMedia;
@@ -34,6 +35,7 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
   const [dialog, setDialog] = useState(false);
   const Dialog = useShareDialog(dialog);
   const [stats, setStats] = useState(false);
+  const [announcing, setAnnouncing] = useState(false);
   const status = room.status.value;
   const notice = room.notice.value;
   const me = room.me.value;
@@ -113,7 +115,9 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
   const columns = COLUMNS[tiles] ?? (tiles <= 9 ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-4");
 
   return (
-    <div class={`grid h-dvh grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[minmax(0,1fr)_auto] ${chatChannel ? "md:grid-cols-[15rem_minmax(0,1fr)_20rem] xl:grid-cols-[15rem_minmax(0,1fr)_24rem]" : "md:grid-cols-[15rem_minmax(0,1fr)]"}`}>
+    <div class="flex h-dvh flex-col">
+    <Banner room={room} />
+    <div class={`grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[minmax(0,1fr)_auto] ${chatChannel ? "md:grid-cols-[15rem_minmax(0,1fr)_20rem] xl:grid-cols-[15rem_minmax(0,1fr)_24rem]" : "md:grid-cols-[15rem_minmax(0,1fr)]"}`}>
       <div class="grid min-h-0 max-md:max-h-60">
         <VoicePanel room={room} />
       </div>
@@ -146,25 +150,33 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
         <img src="/icon-64.png" alt="3BMP" width={64} height={64} class="size-8 shrink-0" />
         <ul class="flex min-w-0 items-center gap-x-4 gap-y-1 overflow-x-auto p-1" aria-label={`${peers.length} na sala`}>
           {peers.map((p) => (
-            <li key={p.id} class="flex items-center gap-2 whitespace-nowrap text-sm">
-              <img src={avatar(p.nick)} alt="" class={`pixelated size-6 rounded-sm ${p.share ? "ring-2 ring-destructive ring-offset-2 ring-offset-card" : ""}`} />
-              <span>{p.nick}{p.id === me && " (você)"}</span>
-              {p.share && <span class="sr-only">, compartilhando a tela</span>}
+            <li key={p.id}>
+              <UserCard room={room} peer={p} side="top">
+                <button type="button" title={p.id === me ? "Seu perfil" : `Perfil de ${p.nick}`}
+                  class="flex items-center gap-2 rounded-md px-1 py-0.5 whitespace-nowrap text-sm hover:bg-accent">
+                  <Avatar room={room} nick={p.nick} avatar={p.avatar}
+                    className={`size-6 ${p.share ? "ring-2 ring-destructive ring-offset-2 ring-offset-card" : ""}`} />
+                  <span>{p.nick}{p.id === me && " (você)"}</span>
+                  {p.share && <span class="sr-only">, compartilhando a tela</span>}
+                  <TagDots room={room} nick={p.nick} />
+                </button>
+              </UserCard>
             </li>
           ))}
         </ul>
         </div>
         <div class="flex flex-wrap items-center gap-1.5 max-sm:w-full max-sm:[&>*]:flex-1">
           {showUsage && <UsageMeter {...usage} />}
-          <Button variant="ghost" aria-pressed={!!chatChannel} className="aria-pressed:bg-accent"
+          <Button variant="ghost" aria-pressed={!!chatChannel} title="Chat" className="aria-pressed:bg-accent"
             onClick={() => room.chat.show(chatChannel ? null : (localStorage.getItem("chatLast") as ChatChannel | null) ?? TEXT_CHANNEL)}>
-            <MessageSquareIcon />Chat<Unread count={room.chat.totalUnread.value} />
+            <MessageSquareIcon /><span class="max-xl:sr-only">Chat</span><Unread count={room.chat.totalUnread.value} />
           </Button>
-          <Button variant="ghost" onClick={copy}><LinkIcon />Copiar link</Button>
-          <Button variant="ghost" aria-pressed={stats} onClick={() => setStats(!stats)} className="aria-pressed:bg-accent">
-            <ActivityIcon />Estatísticas
+          <Button variant="ghost" disabled={status !== "open"} title="Mandar um aviso" onClick={() => setAnnouncing(true)}><MegaphoneIcon /><span class="max-xl:sr-only">Aviso</span></Button>
+          <Button variant="ghost" title="Copiar link" onClick={copy}><LinkIcon /><span class="max-xl:sr-only">Copiar link</span></Button>
+          <Button variant="ghost" aria-pressed={stats} title="Estatísticas" onClick={() => setStats(!stats)} className="aria-pressed:bg-accent">
+            <ActivityIcon /><span class="max-xl:sr-only">Estatísticas</span>
           </Button>
-          <Button variant="ghost" onClick={onLeave}><LogOutIcon />Sair</Button>
+          <Button variant="ghost" title="Sair da sala" onClick={onLeave}><LogOutIcon /><span class="max-xl:sr-only">Sair</span></Button>
           {!canShare ? <span class="px-2 text-sm text-muted-foreground">Este navegador só assiste</span>
             : sharing === "off"
               ? <Button disabled={status !== "open"} onClick={() => setDialog(true)}><MonitorUpIcon />Compartilhar tela</Button>
@@ -173,6 +185,8 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
       </footer>
 
       {Dialog && <Dialog room={room} open={dialog} onOpenChange={setDialog} />}
+      <BannerDialog room={room} open={announcing} onOpenChange={setAnnouncing} />
+    </div>
     </div>
   );
 }

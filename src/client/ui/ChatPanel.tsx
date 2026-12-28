@@ -1,9 +1,10 @@
-import { HashIcon, ImagePlusIcon, LoaderCircleIcon, SendHorizontalIcon, Trash2Icon, XIcon } from "lucide-react";
+import { HashIcon, ImagePlusIcon, LoaderCircleIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CHAT_TEXT_MAX, FILE_TYPES, TEXT_CHANNEL, type ChatChannel, type ChatMessage } from "../../shared/protocol";
-import { avatar } from "../bitmap";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { CHAT_TEXT_MAX, FILE_TYPES, TEXT_CHANNEL, isEmoji, nickKey, type ChatChannel, type ChatMessage } from "../../shared/protocol";
+import { Avatar } from "./People";
 import { gifUrl, prepare, type Attachment, type ChatClient } from "../chat";
 import type { RoomClient } from "../room";
 
@@ -84,8 +85,8 @@ export function ChatPanel({ room, channel }: { room: RoomClient; channel: ChatCh
         )}
         {messages.map((m, i) => {
           const prev = messages[i - 1];
-          const grouped = !!prev && prev.author === m.author && m.at - prev.at < GROUP_MS;
-          return <Message key={m.id} message={m} grouped={grouped} mine={m.author === me} chat={chat} />;
+          const grouped = !!prev && prev.author === m.author && prev.avatar === m.avatar && m.at - prev.at < GROUP_MS;
+          return <Message key={m.id} message={m} grouped={grouped} mine={m.author === me} room={room} />;
         })}
       </div>
 
@@ -101,7 +102,8 @@ export function ChatPanel({ room, channel }: { room: RoomClient; channel: ChatCh
   );
 }
 
-function Message({ message: m, grouped, mine, chat }: { message: ChatMessage; grouped: boolean; mine: boolean; chat: ChatClient }) {
+function Message({ message: m, grouped, mine, room }: { message: ChatMessage; grouped: boolean; mine: boolean; room: RoomClient }) {
+  const chat = room.chat;
   const time = new Date(m.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
   const gif = !m.file ? gifUrl(m.text) : null;
   const remove = async () => {
@@ -115,7 +117,7 @@ function Message({ message: m, grouped, mine, chat }: { message: ChatMessage; gr
   return (
     <article class={`group relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 px-3 hover:bg-accent/40 ${grouped ? "py-0.5" : "pt-2 pb-0.5"}`}
       aria-label={`${m.nick}, ${time}`}>
-      {grouped ? <span /> : <img src={avatar(m.nick)} alt="" class="pixelated mt-0.5 size-8 rounded-sm" />}
+      {grouped ? <span /> : <Avatar room={room} nick={m.nick} avatar={m.avatar} className="mt-0.5 size-8" />}
       <div class="min-w-0">
         {!grouped && (
           <p class="flex items-baseline gap-2">
@@ -125,14 +127,98 @@ function Message({ message: m, grouped, mine, chat }: { message: ChatMessage; gr
         )}
         {gif ? <Picture src={gif} href={m.text.trim()} alt="GIF" /> : m.text && <Text text={m.text} />}
         {m.file && <FileView message={m} chat={chat} />}
+        <Reactions message={m} room={room} />
       </div>
-      {mine && (
-        <Button variant="ghost" size="icon" aria-label="Apagar mensagem" title="Apagar mensagem" onClick={remove}
-          className="absolute top-0 right-2 size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:hidden">
-          <Trash2Icon />
-        </Button>
-      )}
+      <div class="absolute top-0 right-2 flex gap-0.5 rounded-md bg-card opacity-0 shadow-sm group-hover:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:none)]:opacity-70">
+        <EmojiPicker onPick={(e) => void react(chat, m.id, e)}>
+          <Button variant="ghost" size="icon" aria-label="Reagir" title="Reagir" className="size-7"><SmilePlusIcon /></Button>
+        </EmojiPicker>
+        {mine && (
+          <Button variant="ghost" size="icon" aria-label="Apagar mensagem" title="Apagar mensagem" onClick={remove} className="size-7">
+            <Trash2Icon />
+          </Button>
+        )}
+      </div>
     </article>
+  );
+}
+
+async function react(chat: ChatClient, id: number, emoji: string) {
+  try {
+    await chat.react(id, emoji);
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : "Não foi possível reagir");
+  }
+}
+
+const QUICK = ["👍", "😂", "❤️", "🔥", "😮", "😢", "💀", "🎯"];
+const MORE = [
+  "👎", "🤣", "😭", "😅", "🥲", "😎", "🤔", "👀", "😡", "🤯", "🥶", "😴",
+  "🙏", "👏", "💪", "🤝", "🫡", "🤡", "🗿", "🐐", "🧠", "💯", "✅", "❌",
+  "🎉", "🏆", "⚡", "💥", "🍻", "🍕", "🎮", "🔫", "💣", "🪖", "🇧🇷", "😈",
+];
+
+/** Emojis para reagir: os mais usados, mais alguns, e qualquer outro digitado (Win + . abre o seletor do Windows). */
+function EmojiPicker({ onPick, children }: { onPick(emoji: string): void; children: preact.ComponentChildren }) {
+  const [open, setOpen] = useState(false);
+  const [other, setOther] = useState("");
+  const pick = (e: string) => {
+    onPick(e);
+    setOpen(false);
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent side="top" align="end" className="grid w-auto gap-2 p-2" aria-label="Escolher emoji">
+        <div class="grid grid-cols-8 gap-0.5">
+          {[...QUICK, ...MORE].map((e) => (
+            <button key={e} type="button" aria-label={e} onClick={() => pick(e)}
+              class="grid size-8 place-items-center rounded-md text-xl hover:bg-accent">{e}</button>
+          ))}
+        </div>
+        <form class="flex gap-1" onSubmit={(ev) => {
+          ev.preventDefault();
+          const e = other.trim();
+          if (!isEmoji(e)) return void toast.error("Digite um emoji só");
+          setOther("");
+          pick(e);
+        }}>
+          <input value={other} onInput={(ev) => setOther(ev.currentTarget.value)} placeholder="Outro emoji" aria-label="Outro emoji"
+            class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-ring/50" />
+          <Button type="submit" size="sm" variant="secondary" disabled={!other.trim()}>Reagir</Button>
+        </form>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function Reactions({ message: m, room }: { message: ChatMessage; room: RoomClient }) {
+  if (!m.reactions.length) return null;
+  const me = nickKey(room.nick);
+  return (
+    <ul class="mt-1 flex flex-wrap gap-1" aria-label="Reações">
+      {m.reactions.map((r) => {
+        const mine = r.by.some((n) => nickKey(n) === me);
+        return (
+          <li key={r.emoji}>
+            <button type="button" aria-pressed={mine} title={r.by.join(", ")}
+              aria-label={`${r.emoji} ${r.by.length}: ${r.by.join(", ")}`}
+              onClick={() => void react(room.chat, m.id, r.emoji)}
+              class="flex h-6 items-center gap-1 rounded-full border bg-background px-2 text-sm tabular-nums hover:border-muted-foreground aria-pressed:border-primary/70 aria-pressed:bg-primary/15">
+              <span>{r.emoji}</span><span class="text-xs">{r.by.length}</span>
+            </button>
+          </li>
+        );
+      })}
+      <li>
+        <EmojiPicker onPick={(e) => void react(room.chat, m.id, e)}>
+          <button type="button" aria-label="Adicionar reação" title="Adicionar reação"
+            class="grid h-6 place-items-center rounded-full border border-dashed px-1.5 text-muted-foreground hover:text-foreground">
+            <SmilePlusIcon className="size-3.5" />
+          </button>
+        </EmojiPicker>
+      </li>
+    </ul>
   );
 }
 

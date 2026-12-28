@@ -44,7 +44,7 @@ export default {
     if (url.pathname === "/api/log" && request.method === "POST") return log(request, env, url);
     if (url.pathname === "/api/usage" && request.method === "GET") return Response.json(await usage(env).status());
 
-    const [, id, files] = url.pathname.match(/^\/api\/rooms\/([^/]+)(\/files(?:\/[^/]+)?)?$/) ?? [];
+    const [, id, files] = url.pathname.match(/^\/api\/rooms\/([^/]+)(\/(?:files|avatars)(?:\/[^/]+)?)?$/) ?? [];
     if (!id || !ROOM_ID.test(id)) return fail(404, "Não encontrado.");
     if (files) return file(request, env, keys, id, url);
     if (request.headers.get("Upgrade") !== "websocket") return fail(426, "Esperava um WebSocket.");
@@ -61,7 +61,7 @@ export default {
  * mandar); enviar exige também estar na sala.
  */
 async function file(request: Request, env: Env, keys: Keys, id: string, url: URL) {
-  const upload = url.pathname.endsWith("/files");
+  const upload = /\/(files|avatars)$/.test(url.pathname);
   if (upload ? request.method !== "POST" : request.method !== "GET") return fail(405, "Método não permitido.");
   if (upload && URL.parse(request.headers.get("Origin") ?? "")?.host !== url.host) return fail(403, "Origem não permitida.");
   if (!(await isRoomId(id, keys))) return fail(404, "Não encontrado.");

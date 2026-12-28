@@ -1,5 +1,9 @@
 import { batch, computed, signal } from "@preact/signals";
-import { CLOSE_BAD_LINK, CLOSE_FULL, CLOSE_REPLACED, type IceServer, type Layer, type Peer, type ServerMessage, type UsageStatus } from "../shared/protocol";
+import {
+  CLOSE_BAD_LINK, CLOSE_FULL, CLOSE_REPLACED,
+  type Banner, type IceServer, type Layer, type Peer, type ServerMessage, type Tag, type UsageStatus,
+} from "../shared/protocol";
+import { arrivals, blobToDataUrl, chime, hotkeyFrom, muteHotkey, prepareAvatar, sameHotkey, typingKey } from "./people";
 import { ChatClient } from "./chat";
 import { AudioSourceError, Publisher } from "./publisher";
 import { describe, report } from "./report";
@@ -34,6 +38,14 @@ export class RoomClient {
   publisher: Publisher | null = null;
   readonly voice: Voice;
   readonly chat: ChatClient;
+  /** Tags da sala e de quem é cada uma (chave: nickname em minúsculas). */
+  readonly tags = signal<{ tags: Tag[]; assigned: Record<string, number[]> }>({ tags: [], assigned: {} });
+  readonly banner = signal<Banner>({ current: null, queued: 0 });
+  /** Minha foto, guardada no navegador; a sala recebe de novo a cada entrada. */
+  readonly myAvatar = signal(localStorage.getItem("avatar"));
+  private token: string;
+  /** O primeiro estado depois de entrar não toca som: ninguém chegou, eu é que cheguei. */
+  private quiet = true;
 
   private iceServers: IceServer[] = [];
   private gone = new Map<string, number>();
@@ -45,7 +57,7 @@ export class RoomClient {
   private unreported = 0;
 
   constructor(readonly id: string, readonly nick: string) {
-    const token = crypto.randomUUID();
+    const token = (this.token = crypto.randomUUID());
     const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/rooms/${id}`;
     this.socket = new Socket(url, { t: "hello", nick, token }, {
       message: (m) => this.receive(m),
@@ -60,11 +72,13 @@ export class RoomClient {
       notice: (text) => (this.notice.value = text),
     });
     document.addEventListener("visibilitychange", this.visibility);
+    document.addEventListener("keydown", this.hotkey);
     this.meterTimer = window.setInterval(() => void this.meter(), METER_EVERY);
   }
 
   leave() {
     document.removeEventListener("visibilitychange", this.visibility);
+    document.removeEventListener("keydown", this.hotkey);
     clearInterval(this.meterTimer);
     this.voice.leave();
     clearTimeout(this.hiddenTimer);
@@ -133,6 +147,49 @@ export class RoomClient {
     }
     await this.republish();
   }
+
+  get request() {
+    return this.socket.request;
+  }
+
+  avatarUrl(hash: string) {
+    return `/api/rooms/${this.id}/avatars/${hash}`;
+  }
+
+  /** Troca (ou tira, com null) a minha foto de perfil. */
+  async setAvatar(file: File | null) {
+    if (!file) {
+      localStorage.removeItem("avatar");
+      this.myAvatar.value = null;
+      await this.request("profile", { avatar: null });
+      return;
+    }
+    const blob = await prepareAvatar(file);
+    const url = await blobToDataUrl(blob);
+    await this.sendAvatar(blob);
+    localStorage.setItem("avatar", url);
+    this.myAvatar.value = url;
+  }
+
+  private async sendAvatar(blob: Blob) {
+    const res = await fetch(`/api/rooms/${this.id}/avatars`, {
+      method: "POST", headers: { "Content-Type": blob.type, "X-Token": this.token }, body: blob,
+    });
+    const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
+    if (!res.ok || !body.id) throw new Error(body.error ?? "Não foi possível enviar a foto");
+    await this.request("profile", { avatar: body.id });
+  }
+
+  private hotkey = (e: KeyboardEvent) => {
+    const key = muteHotkey.value;
+    const pressed = hotkeyFrom(e);
+    if (!key || !pressed || e.repeat || !sameHotkey(key, pressed) || !this.voice.channel.value) return;
+    // Uma letra sozinha não vale enquanto a pessoa digita no chat.
+    const t = e.target as HTMLElement | null;
+    if (typingKey(key) && t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    e.preventDefault();
+    this.voice.setMuted(!this.voice.muted.value);
+  };
 
   stopSharing() {
     if (!this.publisher) return;
@@ -211,10 +268,24 @@ export class RoomClient {
       void this.republish();
       this.voice.resume();
       this.reconcile();
-    } else if (msg.t === "chat" || msg.t === "unchat") {
+      const saved = this.myAvatar.value;
+      if (saved) {
+        void fetch(saved).then((r) => r.blob()).then((b) => this.sendAvatar(b)).catch((e) => report("avatar", describe(e)));
+      }
+    } else if (msg.t === "chat" || msg.t === "unchat" || msg.t === "react") {
       this.chat.receive(msg);
+    } else if (msg.t === "tags") {
+      this.tags.value = { tags: msg.tags, assigned: msg.assigned };
+    } else if (msg.t === "banner") {
+      this.banner.value = msg.banner;
     } else if (msg.t === "state") {
+      const before = this.peers.value;
       this.peers.value = msg.peers;
+      if (this.quiet) this.quiet = false;
+      else {
+        const sound = arrivals(before, msg.peers, this.me.value);
+        if (sound) chime(sound);
+      }
       if (this.status.value !== "open") return;
       this.publisher?.setWatched(new Set(this.viewers.value.map((p): Layer => p.watching[this.me.value]!)));
       this.reconcile();
@@ -225,6 +296,8 @@ export class RoomClient {
   private disconnected(code?: number) {
     if (code === undefined) {
       this.status.value = "reconnecting";
+      // A sala manda o estado antes das boas-vindas; esse primeiro estado não toca som.
+      this.quiet = true;
       // A sala esquece as conexões de quem caiu; ao voltar, tudo é reaberto.
       this.watchers.value.forEach((w) => w.release());
       this.voice.suspend();

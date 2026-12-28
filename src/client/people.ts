@@ -1,0 +1,152 @@
+import { signal } from "@preact/signals";
+import { AVATAR_MAX, type Peer } from "../shared/protocol";
+
+/* Sons de entrada e saída ---------------------------------------------------------------- */
+
+/** Tocar sons quando alguém entra ou sai (fica salvo no navegador). */
+export const sounds = signal(localStorage.getItem("sounds") !== "0");
+export function setSounds(on: boolean) {
+  sounds.value = on;
+  localStorage.setItem("sounds", on ? "1" : "0");
+}
+
+let ctx: AudioContext | null = null;
+
+/** Duas notas curtas: subindo quando alguém entra, descendo quando sai. Gerado na hora, sem arquivo. */
+export function chime(kind: "join" | "leave") {
+  if (!sounds.value) return;
+  try {
+    ctx ??= new AudioContext();
+    void ctx.resume();
+    const notes = kind === "join" ? [587.33, 880] : [659.25, 440];
+    const start = ctx.currentTime + 0.02;
+    notes.forEach((freq, i) => {
+      const osc = ctx!.createOscillator();
+      const gain = ctx!.createGain();
+      const t = start + i * 0.11;
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.12, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+      osc.connect(gain).connect(ctx!.destination);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+    (globalThis as { chimes?: string[] }).chimes?.push(kind);
+  } catch {
+    // Sem áudio disponível: fica em silêncio.
+  }
+}
+
+/**
+ * Quem entrou ou saiu entre dois estados da sala: na sala inteira e no meu
+ * canal de voz. Sair do canal para outro conta como saída.
+ */
+export function arrivals(before: Peer[], after: Peer[], me: string): "join" | "leave" | null {
+  const was = new Map(before.map((p) => [p.id, p]));
+  const is = new Map(after.map((p) => [p.id, p]));
+  const myBefore = was.get(me)?.voice?.channel ?? null;
+  const myAfter = is.get(me)?.voice?.channel ?? null;
+  let joined = false;
+  let left = false;
+  for (const p of after) if (p.id !== me && !was.has(p.id)) joined = true;
+  for (const p of before) if (p.id !== me && !is.has(p.id)) left = true;
+  if (myAfter && myBefore === myAfter) {
+    for (const p of after) {
+      if (p.id === me || p.voice?.channel !== myAfter) continue;
+      if (was.get(p.id)?.voice?.channel !== myAfter) joined = true;
+    }
+    for (const p of before) {
+      if (p.id === me || p.voice?.channel !== myAfter) continue;
+      if (is.get(p.id)?.voice?.channel !== myAfter) left = true;
+    }
+  } else if (myAfter) {
+    joined = true;
+  } else if (myBefore) {
+    left = true;
+  }
+  return joined ? "join" : left ? "leave" : null;
+}
+
+/* Atalho do microfone --------------------------------------------------------------------- */
+
+export interface Hotkey {
+  code: string;
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+  meta: boolean;
+}
+
+const MODIFIERS = ["Control", "Alt", "Shift", "Meta", "OS"];
+
+export const muteHotkey = signal<Hotkey | null>(readHotkey());
+
+function readHotkey(): Hotkey | null {
+  try {
+    const v = JSON.parse(localStorage.getItem("muteHotkey") ?? "null");
+    return v && typeof v.code === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setMuteHotkey(key: Hotkey | null) {
+  muteHotkey.value = key;
+  if (key) localStorage.setItem("muteHotkey", JSON.stringify(key));
+  else localStorage.removeItem("muteHotkey");
+}
+
+/** A tecla pressionada, ou null se for só um modificador (Ctrl, Shift…). */
+export function hotkeyFrom(e: KeyboardEvent): Hotkey | null {
+  if (MODIFIERS.includes(e.key)) return null;
+  return { code: e.code, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey };
+}
+
+export const sameHotkey = (a: Hotkey, b: Hotkey) =>
+  a.code === b.code && a.ctrl === b.ctrl && a.alt === b.alt && a.shift === b.shift && a.meta === b.meta;
+
+/** Nome legível, como "Ctrl + M" ou "F8". Usa a posição da tecla, então não muda com o layout do teclado. */
+export function hotkeyLabel(k: Hotkey) {
+  const key = k.code
+    .replace(/^Key/, "").replace(/^Digit/, "").replace(/^Numpad/, "Num ")
+    .replace("Backquote", "'").replace("Minus", "-").replace("Equal", "=").replace("Space", "Espaço")
+    .replace("BracketLeft", "[").replace("BracketRight", "]").replace("Semicolon", "Ç").replace("Backslash", "\\")
+    .replace("Comma", ",").replace("Period", ".").replace("Slash", ";").replace("Quote", "~")
+    .replace("ArrowUp", "↑").replace("ArrowDown", "↓").replace("ArrowLeft", "←").replace("ArrowRight", "→");
+  return [k.ctrl && "Ctrl", k.alt && "Alt", k.shift && "Shift", k.meta && "⌘", key].filter(Boolean).join(" + ");
+}
+
+/** Teclas que, sozinhas, atrapalhariam quem está digitando. */
+export const typingKey = (k: Hotkey) =>
+  !k.ctrl && !k.alt && !k.meta && !/^F\d+$/.test(k.code) && !["Pause", "ScrollLock", "Insert"].includes(k.code);
+
+/* Foto de perfil -------------------------------------------------------------------------- */
+
+const AVATAR_SIDE = 160;
+
+/** Corta no centro em quadrado e reduz. GIFs pequenos vão como estão, para continuarem animados. */
+export async function prepareAvatar(file: File): Promise<Blob> {
+  if (file.type === "image/gif" && file.size <= AVATAR_MAX) return file;
+  const bitmap = await createImageBitmap(file).catch(() => {
+    throw new Error("Não foi possível abrir essa imagem.");
+  });
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = new OffscreenCanvas(AVATAR_SIDE, AVATAR_SIDE);
+  const g = canvas.getContext("2d")!;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
+  bitmap.close();
+  let blob = await canvas.convertToBlob({ type: "image/webp", quality: 0.85 });
+  if (blob.type !== "image/webp") blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 });
+  return blob;
+}
+
+export const blobToDataUrl = (blob: Blob) =>
+  new Promise<string>((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result as string);
+    r.onerror = () => fail(r.error);
+    r.readAsDataURL(blob);
+  });

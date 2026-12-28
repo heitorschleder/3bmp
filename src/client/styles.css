@@ -69,3 +69,6 @@
 .tile-controls { opacity: 0; }
 .tile:hover .tile-controls, .tile:focus-within .tile-controls { opacity: 1; }
 @media (hover: none) { .tile-controls { opacity: 1; } }
+
+/* Barra de tempo do aviso no topo: esvazia até o próximo. */
+@keyframes banner-time { to { transform: scaleX(0); } }

@@ -1,11 +1,10 @@
 import { HashIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
+import { Avatar, TagDots, UserCard, VoiceSettings } from "./People";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { TEXT_CHANNEL, VOICE_CHANNELS, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
-import { avatar } from "../bitmap";
 import type { RoomClient } from "../room";
-import { storedVoiceVolume } from "../voice";
 
 /** Canais da sala, no estilo do Discord: o de texto abre o chat, e um de voz entra nele. */
 export function VoicePanel({ room }: { room: RoomClient }) {
@@ -63,6 +62,7 @@ export function VoicePanel({ room }: { room: RoomClient }) {
               onClick={() => voice.setDeaf(!voice.deaf.value)}>
               {voice.deaf.value ? <HeadphoneOffIcon /> : <HeadphonesIcon />}
             </Toggle>
+            <VoiceSettings room={room} />
             <Button variant="ghost" size="icon" aria-label="Sair do canal de voz" title="Sair do canal de voz"
               className="text-destructive hover:text-destructive md:ml-auto" onClick={() => voice.leave()}>
               <PhoneOffIcon />
@@ -129,36 +129,24 @@ export function Unread({ count }: { count: number }) {
 }
 
 function Member({ peer, self, talking, room }: { peer: Peer; self: boolean; talking: boolean; room: RoomClient }) {
-  const [adjusting, setAdjusting] = useState(false);
-  const [volume, setVolume] = useState(() => storedVoiceVolume(peer.nick));
-  const canAdjust = !self && room.voice.channel.value === peer.voice?.channel;
   return (
     <li class="grid">
-      <button type="button" disabled={!canAdjust} aria-expanded={canAdjust ? adjusting : undefined}
-        title={canAdjust ? `Volume de ${peer.nick}` : undefined}
-        onClick={() => setAdjusting(!adjusting)}
-        class="flex items-center gap-2 rounded-md px-2 py-1 text-left text-sm enabled:hover:bg-accent disabled:cursor-default">
-        <img src={avatar(peer.nick)} alt=""
-          class={`pixelated size-6 shrink-0 rounded-sm transition-shadow ${talking ? "ring-2 ring-primary ring-offset-2 ring-offset-card" : ""}`} />
-        <span class={`truncate ${talking ? "text-foreground" : "text-muted-foreground"}`}>
-          {peer.nick}{self && " (você)"}
-        </span>
-        {talking && <span class="sr-only">, falando</span>}
-        <span class="ml-auto flex gap-1 text-muted-foreground [&>svg]:size-3.5">
-          {peer.voice?.muted && <MicOffIcon aria-label="microfone desligado" />}
-          {peer.voice?.deaf && <HeadphoneOffIcon aria-label="sem ouvir" />}
-        </span>
-      </button>
-      {adjusting && canAdjust && (
-        <input type="range" min={0} max={1} step={0.05} value={volume}
-          aria-label={`Volume da voz de ${peer.nick}`} aria-valuetext={`${Math.round(volume * 100)}%`}
-          onInput={(e) => {
-            const v = Number(e.currentTarget.value);
-            setVolume(v);
-            room.voice.setVolume(peer.id, peer.nick, v);
-          }}
-          class="mx-2 mb-1 h-1.5 cursor-pointer accent-primary" />
-      )}
+      <UserCard room={room} peer={peer}>
+        <button type="button" title={self ? "Seu perfil" : `Perfil e volume de ${peer.nick}`}
+          class="flex items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent">
+          <Avatar room={room} nick={peer.nick} avatar={peer.avatar}
+            className={`size-6 transition-shadow ${talking ? "ring-2 ring-primary ring-offset-2 ring-offset-card" : ""}`} />
+          <span class={`truncate ${talking ? "text-foreground" : "text-muted-foreground"}`}>
+            {peer.nick}{self && " (você)"}
+          </span>
+          {talking && <span class="sr-only">, falando</span>}
+          <TagDots room={room} nick={peer.nick} />
+          <span class="ml-auto flex gap-1 text-muted-foreground [&>svg]:size-3.5">
+            {peer.voice?.muted && <MicOffIcon aria-label="microfone desligado" />}
+            {peer.voice?.deaf && <HeadphoneOffIcon aria-label="sem ouvir" />}
+          </span>
+        </button>
+      </UserCard>
     </li>
   );
 }

@@ -58,7 +58,15 @@ export class ChatClient {
     }
   }
 
-  receive(msg: Extract<ServerMessage, { t: "chat" | "unchat" }>) {
+  receive(msg: Extract<ServerMessage, { t: "chat" | "unchat" | "react" }>) {
+    if (msg.t === "react") {
+      const next = { ...this.messages.value };
+      for (const c of CHAT_CHANNELS) {
+        if (next[c].some((m) => m.id === msg.id)) next[c] = next[c].map((m) => (m.id === msg.id ? { ...m, reactions: msg.reactions } : m));
+      }
+      this.messages.value = next;
+      return;
+    }
     if (msg.t === "unchat") {
       const next = { ...this.messages.value };
       for (const c of CHAT_CHANNELS) next[c] = next[c].filter((m) => m.id !== msg.id);
@@ -121,6 +129,10 @@ export class ChatClient {
       channel, text, file,
       w: attachment?.w ?? 0, h: attachment?.h ?? 0, name: attachment?.name ?? "",
     });
+  }
+
+  react(id: number, emoji: string) {
+    return this.deps.request("react", { id, emoji });
   }
 
   remove(id: number) {

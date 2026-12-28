@@ -14,6 +14,8 @@ const TICK = 150;
 const SPOKE_ENERGY = 0.002;
 const IDLE_WARNING = 60_000;
 const MAX_RETRIES = 5;
+/** Volume máximo da voz de alguém (200%). */
+export const MAX_VOICE_VOLUME = 2;
 
 interface Api {
   request: Request;
@@ -30,6 +32,8 @@ export class Voice {
   readonly status = signal<"off" | "connecting" | "on">("off");
   readonly muted = signal(localStorage.getItem("voiceMuted") === "1");
   readonly deaf = signal(false);
+  /** Supressão de ruído do navegador (ligada por padrão). */
+  readonly noiseSuppression = signal(localStorage.getItem("noiseSuppression") !== "0");
   /** Ids de quem está falando agora, incluindo eu. */
   readonly speaking = signal<ReadonlySet<string>>(new Set());
   /** Falta pouco para sair por inatividade. */
@@ -137,10 +141,16 @@ export class Voice {
     }
   }
 
+  /** Liga ou desliga a supressão de ruído; o microfone é reaberto com a escolha nova. */
+  async setNoiseSuppression(on: boolean) {
+    this.noiseSuppression.value = on;
+    localStorage.setItem("noiseSuppression", on ? "1" : "0");
+    if (this.mic) await this.setMic(localStorage.getItem("micDevice") ?? "");
+  }
+
   setVolume(peer: string, nick: string, volume: number) {
     localStorage.setItem(`voiceVolume:${nick}`, String(volume));
-    const l = this.listeners.get(peer);
-    if (l) l.audio.volume = volume;
+    this.listeners.get(peer)?.setVolume(volume);
   }
 
   /** A sala caiu: as conexões morrem com ela, mas o canal e o microfone ficam para a volta. */
@@ -300,6 +310,9 @@ class Listener {
   readonly audio = new Audio();
   pc: RTCPeerConnection | null = null;
   private meter: AnalyserNode | null = null;
+  private source: MediaStreamAudioSourceNode | null = null;
+  /** Só existe acima de 100%: o elemento de áudio não passa disso. */
+  private boost: GainNode | null = null;
   private closed = false;
 
   constructor(
@@ -308,10 +321,31 @@ class Listener {
     private request: Request,
     private ice: () => IceServer[],
     private ctx: AudioContext | null,
-    volume: number,
+    private volume: number,
   ) {
     this.audio.autoplay = true;
-    this.audio.volume = volume;
+  }
+
+  /**
+   * Até 100% o volume fica no elemento de áudio (com o cancelamento de eco do
+   * navegador). Acima disso o som passa por um ganho, e o elemento fica mudo
+   * (o Chrome só entrega a voz ao Web Audio com ele tocando).
+   */
+  setVolume(volume: number) {
+    this.volume = volume;
+    if (volume <= 1 || !this.ctx || !this.source) {
+      this.boost?.disconnect();
+      this.boost = null;
+      this.audio.muted = false;
+      this.audio.volume = Math.min(1, volume);
+      return;
+    }
+    if (!this.boost) {
+      this.boost = this.ctx.createGain();
+      this.source.connect(this.boost).connect(this.ctx.destination);
+    }
+    this.boost.gain.value = volume;
+    this.audio.muted = true;
   }
 
   async open(attempt = 0): Promise<void> {
@@ -323,10 +357,14 @@ class Listener {
       this.audio.srcObject = stream;
       void this.audio.play().catch(() => {});
       if (this.ctx) {
+        this.boost?.disconnect();
+        this.boost = null;
         this.meter = this.ctx.createAnalyser();
         this.meter.fftSize = 1024;
-        this.ctx.createMediaStreamSource(stream).connect(this.meter);
+        this.source = this.ctx.createMediaStreamSource(stream);
+        this.source.connect(this.meter);
       }
+      this.setVolume(this.volume);
     });
     try {
       const { sdp, session } = await this.request("listen", { peer: this.peer });
@@ -356,6 +394,8 @@ class Listener {
     this.pc?.close();
     this.pc = null;
     this.meter?.disconnect();
+    this.boost?.disconnect();
+    this.source?.disconnect();
     this.audio.srcObject = null;
   }
 }
@@ -363,15 +403,18 @@ class Listener {
 /** Microfone com o tratamento de voz do navegador: eco, ruído e ganho. */
 function micConstraints(): MediaTrackConstraints {
   const device = localStorage.getItem("micDevice");
+  const clean = localStorage.getItem("noiseSuppression") !== "0";
   return {
     ...(device ? { deviceId: { ideal: device } } : {}),
-    echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1,
+    echoCancellation: true, noiseSuppression: clean, autoGainControl: true, channelCount: 1,
+    // Isolamento de voz: supressão mais forte, feita pelo sistema, onde o navegador oferece.
+    ...({ voiceIsolation: clean } as MediaTrackConstraints),
   };
 }
 
 export function storedVoiceVolume(nick: string) {
   const v = Number(localStorage.getItem(`voiceVolume:${nick}`) ?? 1);
-  return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 1;
+  return Number.isFinite(v) && v >= 0 && v <= MAX_VOICE_VOLUME ? v : 1;
 }
 
 const samples = new Float32Array(1024);

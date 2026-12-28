@@ -39,6 +39,7 @@ async function person(nick: string, url: string): Promise<Page> {
     w.sockets = [];
     w.pcs = [];
     w.meterEvery = 2000;
+    w.chimes = [];
     // Microfone da voz: um tom contínuo, para "falar" sempre que não estiver mutado.
     const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async (c) => {
@@ -138,6 +139,9 @@ try {
   const beto = await person("Beto", link);
   const caio = await person("Caio", link);
   await until("três pessoas na sala", () => ana.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 3);
+  const chimes = (page: Page) => page.evaluate(() => (window as any).chimes as string[]);
+  await until("Ana ouve o som de entrada de Beto e Caio", () => chimes(ana), (c) => c.length === 2 && c.every((k) => k === "join"));
+  assert.deepEqual(await chimes(caio), [], "quem acabou de entrar não ouve som");
 
   console.log("Transmissão");
   const share = async (light: boolean) => {
@@ -277,6 +281,7 @@ try {
     return out;
   });
   await ana.getByRole("button", { name: /^Geral/ }).click();
+  const heardBefore = (await chimes(ana)).length;
   await beto.getByRole("button", { name: /^Geral/ }).click();
   await caio.getByRole("button", { name: /^Partida/ }).click();
   await ana.getByText("Conectado em Geral").waitFor();
@@ -284,6 +289,7 @@ try {
   await until("Beto vê Ana e ele em Geral, e Caio em Partida", async () => ({
     geral: await inChannel(beto, "Geral"), partida: await inChannel(beto, "Partida"),
   }), (v) => v.geral.length === 2 && v.partida.length === 1 && v.partida[0]!.includes("Caio"));
+  await until("Ana ouve o som de Beto entrando no canal", () => chimes(ana), (c) => c.length > heardBefore && c.at(-1) === "join");
   await until("Beto ouve Ana", () => hearing(beto), (l) => l.length === 1 && l[0]! > 0.05);
   await until("Beto vê Ana falando", () => inChannel(beto, "Geral"), (l) => l.some((t) => t.includes("Ana") && t.includes("falando")));
   if (shots) {
@@ -294,10 +300,40 @@ try {
   }
   await until("Caio, em outro canal, não ouve ninguém", () => hearing(caio), (l) => l.length === 0);
 
-  await ana.getByRole("button", { name: "Desligar microfone" }).click();
+  // Atalho do microfone: F8.
+  await ana.getByRole("button", { name: "Configurações de voz" }).click();
+  await ana.getByRole("button", { name: "Definir" }).click();
+  await ana.keyboard.press("F8");
+  await ana.getByText("F8", { exact: true }).waitFor();
+  const noise = ana.getByRole("checkbox", { name: /Supressão de ruído/ });
+  assert.equal(await noise.isChecked(), true, "supressão de ruído vem ligada");
+  await noise.click();
+  await until("desligar a supressão fica salvo", () => ana.evaluate(() => localStorage.getItem("noiseSuppression")), (v) => v === "0");
+  await noise.click();
+  await until("e religar também", () => ana.evaluate(() => localStorage.getItem("noiseSuppression")), (v) => v === "1");
+  await ana.keyboard.press("Escape");
+  await ana.keyboard.press("F8");
+  await ana.getByRole("button", { name: "Ligar microfone" }).waitFor();
+  console.log("  ok  F8 desliga o microfone");
   await until("microfone desligado silencia Ana", () => hearing(beto), (l) => l.length === 1 && l[0]! < 0.01);
   await beto.locator('[aria-label="Em Geral"] [aria-label="microfone desligado"]').waitFor();
   console.log("  ok  Beto vê o ícone de microfone desligado de Ana");
+
+  // Volume da voz de Ana, só para Beto, pelo cartão dela.
+  await beto.locator('[aria-label="Em Geral"]').getByRole("button", { name: /Ana/ }).click();
+  const card = beto.getByRole("dialog", { name: "Cartão de Ana" });
+  await card.getByRole("slider", { name: "Volume da voz de Ana" }).fill("1.5");
+  await card.getByText("150%").waitFor();
+  if (shots) await beto.screenshot({ path: `${shots}/14-cartao.png` });
+  await until("volume acima de 100% passa pelo ganho", () => beto.evaluate(() => localStorage.getItem("voiceVolume:Ana")), (v) => v === "1.5");
+  await card.getByRole("button", { name: "Silenciar Ana só para mim" }).click();
+  await card.getByText("0%", { exact: true }).first().waitFor();
+  await card.getByRole("button", { name: "Voltar a ouvir Ana" }).click();
+  await card.getByText("150%").waitFor();
+  await card.getByRole("button", { name: "100%" }).click();
+  await card.getByText("100%", { exact: true }).first().waitFor();
+  console.log("  ok  cartão de Ana: volume a 150%, silenciar, voltar e 100%");
+  await beto.keyboard.press("Escape");
 
   await beto.getByRole("button", { name: "Parar de ouvir" }).click();
   await until("parar de ouvir fecha as conexões de voz", () => hearing(beto), (l) => l.length === 0);
@@ -356,6 +392,17 @@ try {
   await ana.getByLabel("Mensagem para bate-papo").press("Enter");
   await until("Beto recebe o GIF", () => beto.evaluate(() =>
     document.querySelector<HTMLImageElement>('[role="log"] img[alt="risada.gif"]')?.naturalWidth ?? 0), (w) => w === 1);
+  // Reações: Ana reage à foto de Caio, Beto reage junto, Ana tira a dela.
+  const photoMsg = (page: Page) => said(page).filter({ hasText: "olha isso" });
+  await photoMsg(ana).hover();
+  await photoMsg(ana).getByRole("button", { name: "Reagir" }).click();
+  await ana.getByRole("dialog", { name: "Escolher emoji" }).getByRole("button", { name: "🔥" }).click();
+  await photoMsg(beto).getByRole("button", { name: "🔥 1: Ana" }).click();
+  await photoMsg(caio).getByRole("button", { name: "🔥 2: Ana, Beto" }).waitFor();
+  await photoMsg(ana).getByRole("button", { name: "🔥 2: Ana, Beto" }).click();
+  await photoMsg(caio).getByRole("button", { name: "🔥 1: Beto" }).waitFor();
+  console.log("  ok  reações aparecem, somam e saem para todos");
+
   // Chat de um canal de voz é separado do bate-papo.
   await ana.getByRole("button", { name: "Chat de Partida" }).click();
   await ana.getByLabel("Mensagem para chat de Partida").fill("bora uma?");
@@ -387,9 +434,69 @@ try {
   console.log("  ok  envio de quem não está na sala é recusado");
   await until("Ana saiu da lista de Duda", () => ana.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 3);
 
+  console.log("Perfis, tags e aviso");
+  const footer = (page: Page, nick: string) => page.getByRole("list", { name: /na sala/ }).getByRole("button", { name: new RegExp(`^${nick}`) });
+  await footer(ana, "Ana").click();
+  const face = await ana.evaluate(async () => {
+    const c = new OffscreenCanvas(600, 400);
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#0090ff"; g.fillRect(0, 0, 600, 400);
+    return [...new Uint8Array(await (await c.convertToBlob({ type: "image/png" })).arrayBuffer())];
+  });
+  await ana.getByLabel("Arquivo da foto de perfil").setInputFiles({ name: "eu.png", mimeType: "image/png", buffer: Buffer.from(face) });
+  await ana.getByRole("button", { name: "Remover foto" }).waitFor();
+  await ana.keyboard.press("Escape");
+  await until("Beto vê a foto de Ana, quadrada", () => beto.evaluate(() => {
+    const img = [...document.querySelectorAll<HTMLImageElement>("footer img")].find((i) => i.src.includes("/avatars/"));
+    return img?.naturalWidth ? `${img.naturalWidth}x${img.naturalHeight}` : "";
+  }), (v) => v === "160x160");
+  await ana.getByLabel("Mensagem para chat de Partida").fill("agora com foto");
+  await ana.getByLabel("Mensagem para chat de Partida").press("Enter");
+  await until("a mensagem nova leva a foto", () => ana.evaluate(() =>
+    document.querySelectorAll('[role="log"] img[src*="/avatars/"]').length), (n) => n === 1);
+
+  await footer(beto, "Ana").click();
+  const anaCard = beto.getByRole("dialog", { name: "Cartão de Ana" });
+  await anaCard.getByRole("button", { name: "Tag" }).click();
+  await anaCard.getByLabel("Nome da tag nova").fill("Sniper");
+  await anaCard.getByRole("radio", { name: "Cor #e5484d" }).click();
+  await anaCard.getByRole("button", { name: "Criar e pôr a tag" }).click();
+  await anaCard.getByRole("button", { name: "Tirar a tag Sniper" }).waitFor();
+  await beto.keyboard.press("Escape");
+  await footer(caio, "Ana").click();
+  await caio.getByRole("dialog", { name: "Cartão de Ana" }).getByText("Sniper").waitFor();
+  console.log("  ok  tag criada por Beto aparece no cartão de Ana para Caio");
+  await caio.keyboard.press("Escape");
+  await footer(caio, "Caio").click();
+  const caioCard = caio.getByRole("dialog", { name: "Cartão de Caio" });
+  await caioCard.getByRole("button", { name: "Tag" }).click();
+  await caioCard.getByRole("menuitemcheckbox", { name: /Sniper/ }).click();
+  await caioCard.getByRole("button", { name: "Tirar a tag Sniper" }).waitFor();
+  await caio.keyboard.press("Escape");
+  await until("Ana vê a tag em Caio, na lista", () => ana.getByRole("list", { name: /na sala/ }).getByTitle("Sniper").count(), (n) => n === 2);
+  if (shots) await beto.screenshot({ path: `${shots}/12-perfis.png` });
+
+  await ana.getByRole("button", { name: "Aviso", exact: true }).click();
+  await ana.getByLabel("Texto do aviso").fill("Partida em 5 minutos, entrem no canal Partida");
+  await ana.getByRole("button", { name: "Mandar aviso" }).click();
+  await beto.getByRole("status", { name: "Aviso" }).getByText("Partida em 5 minutos").waitFor();
+  console.log("  ok  aviso de Ana aparece no topo para Beto");
+  await ana.getByRole("button", { name: "Aviso", exact: true }).click();
+  await ana.getByText("Você pode mandar outro em 10 minutos").waitFor();
+  assert.equal(await ana.getByRole("button", { name: "Mandar aviso" }).isDisabled(), true);
+  await ana.keyboard.press("Escape");
+  await caio.getByRole("button", { name: "Aviso", exact: true }).click();
+  await caio.getByLabel("Texto do aviso").fill("GG pessoal");
+  await caio.getByRole("button", { name: "Mandar aviso" }).click();
+  await beto.getByText("+1 na fila").waitFor();
+  if (shots) await beto.screenshot({ path: `${shots}/13-aviso.png` });
+  await beto.getByRole("status", { name: "Aviso" }).getByText("GG pessoal").waitFor({ timeout: 40_000 });
+  console.log("  ok  a fila anda: o aviso de Caio entra depois de 30 s");
+
   console.log("Saída");
   await ana.getByRole("button", { name: "Sair" }).click();
   await until("Ana saiu da lista", () => beto.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 2);
+  await until("Beto ouve o som de saída", () => chimes(beto), (c) => c.at(-1) === "leave");
 
   console.log("Proteções");
   const codes = await beto.evaluate(async (pw) => {

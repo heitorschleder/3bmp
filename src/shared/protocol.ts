@@ -50,21 +50,65 @@ export interface ChatFile {
   h: number;
 }
 
+/** Uma reação: o emoji e os nicknames de quem reagiu, na ordem. */
+export interface Reaction {
+  emoji: string;
+  by: string[];
+}
+
 export interface ChatMessage {
   id: number;
   channel: ChatChannel;
   /** Id público de quem escreveu (o mesmo de `Peer.id`). */
   author: string;
   nick: string;
+  /** Foto de perfil de quem escreveu, na hora em que escreveu. */
+  avatar: string | null;
+  reactions: Reaction[];
   text: string;
   file: ChatFile | null;
   /** Milissegundos desde 1970. */
   at: number;
 }
 
+/** Foto de perfil: hash do conteúdo, servida em /api/rooms/:sala/avatars/:hash. */
+export const AVATAR_ID = /^[a-f0-9]{24}$/;
+export const AVATAR_MAX = 256 * 1024;
+export const AVATAR_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
+
+/** Etiqueta com nome e cor que qualquer pessoa da sala pode pôr em alguém. */
+export interface Tag {
+  id: number;
+  name: string;
+  /** Cor no formato #rrggbb. */
+  color: string;
+}
+export const TAG_NAME_MAX = 20;
+export const TAGS_MAX = 40;
+export const TAG_COLOR = /^#[0-9a-f]{6}$/;
+/** Tags são por nickname (sem diferenciar maiúsculas), que é o que se mantém entre uma visita e outra. */
+export const nickKey = (nick: string) => nick.toLowerCase();
+
+/** Aviso no topo da sala. Cada pessoa manda um a cada `BANNER_COOLDOWN_MS`, e eles entram numa fila. */
+export interface Banner {
+  current: { id: number; nick: string; avatar: string | null; text: string; until: number } | null;
+  /** Quantos esperam na fila depois do atual. */
+  queued: number;
+}
+export const BANNER_TEXT_MAX = 140;
+export const BANNER_SHOW_MS = 30_000;
+export const BANNER_COOLDOWN_MS = 10 * 60_000;
+
+/** Emoji de reação: um só, com variações de tom de pele, bandeiras e sequências. */
+export function isEmoji(v: unknown): v is string {
+  return typeof v === "string" && v.length <= 32 && /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Component}|\u{FE0F}|\u{200D})+$/u.test(v)
+    && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(v);
+}
+
 export interface Peer {
   id: string;
   nick: string;
+  avatar: string | null;
   share: ShareInfo | null;
   voice: VoiceInfo | null;
   /** Telas que esta pessoa está recebendo: id de quem transmite -> camada. */
@@ -95,6 +139,16 @@ export interface Requests {
   say: { in: { channel: ChatChannel; text: string; file: string | null; w: number; h: number; name: string }; out: {} };
   /** Apaga uma mensagem sua. */
   unsay: { in: { id: number }; out: {} };
+  /** Liga ou desliga a minha reação com esse emoji. */
+  react: { in: { id: number; emoji: string }; out: {} };
+  /** Troca a foto de perfil (hash devolvido pelo envio em POST /api/rooms/:sala/avatars). */
+  profile: { in: { avatar: string | null }; out: {} };
+  tagCreate: { in: { name: string; color: string }; out: { id: number } };
+  tagDelete: { in: { id: number }; out: {} };
+  /** Põe ou tira a tag do nickname. */
+  tagSet: { in: { nick: string; tag: number; on: boolean }; out: {} };
+  /** Manda um aviso para o banner. Devolve quando a pessoa pode mandar o próximo. */
+  bannerPost: { in: { text: string }; out: { next: number } };
   /** Mensagens mais antigas que `before`, da mais antiga para a mais nova. */
   history: { in: { channel: ChatChannel; before: number }; out: { messages: ChatMessage[]; more: boolean } };
   /** Bytes de vídeo recebidos desde o último relatório; devolve o total do mês. */
@@ -119,6 +173,10 @@ export type ServerMessage =
   /** Ao entrar, as últimas mensagens de cada canal (`replace`); depois, cada mensagem nova. */
   | { t: "chat"; messages: ChatMessage[]; replace?: boolean; more?: ChatChannel[] }
   | { t: "unchat"; id: number }
+  | { t: "react"; id: number; reactions: Reaction[] }
+  /** Tags da sala e de quem é cada uma (chave: `nickKey`). */
+  | { t: "tags"; tags: Tag[]; assigned: Record<string, number[]> }
+  | { t: "banner"; banner: Banner }
   | { t: "res"; n: number; data: unknown }
   | { t: "err"; n: number; error: string };
 
