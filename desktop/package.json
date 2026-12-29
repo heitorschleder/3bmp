@@ -10,8 +10,7 @@
   "scripts": {
     "start": "electron .",
     "dev": "BMP_URL=http://localhost:5173 electron .",
-    "dist": "electron-builder --win",
-    "release": "electron-builder --win --publish always"
+    "dist": "electron-builder --win --publish never"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

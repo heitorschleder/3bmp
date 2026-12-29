@@ -5,7 +5,6 @@ name: App para Windows
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -16,14 +15,23 @@ jobs:
     defaults:
       run:
         working-directory: desktop
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
-      - run: npm run release
+      - name: Confere que a tag e a versão do app batem
+        run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
+      - run: npx electron-builder --win --publish never
+      # O gh espera cada arquivo subir por inteiro (o publish do electron-builder saía antes do .exe terminar).
+      - name: Publica no GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "3BMP para Windows $GITHUB_REF_NAME" \
+            --notes "Baixe o 3BMP-Setup.exe e abra. Na primeira vez o Windows avisa que o app não é assinado: clique em Mais informações e Executar assim mesmo. Quem já tem o app recebe esta versão sozinho."
+          gh release upload "$GITHUB_REF_NAME" dist/3BMP-Setup.exe dist/3BMP-Setup.exe.blockmap dist/latest.yml --clobber
