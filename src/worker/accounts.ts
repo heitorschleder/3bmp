@@ -1,0 +1,193 @@
+import { PASSWORD_MAX, PASSWORD_MIN, USERNAME, cleanNick, type Account } from "../shared/protocol";
+
+const ITERATIONS = 100_000; // o máximo que o Workers aceita no PBKDF2
+const DAY = 24 * 60 * 60 * 1000;
+export const SESSION_MS = 90 * DAY;
+/** Faltando menos que isso, a sessão é renovada por mais 90 dias. */
+const RENEW_MS = 45 * DAY;
+const MAX_FAILS = 5;
+const LOCK_MS = 15 * 60_000;
+/** Letras e números sem os parecidos (0/o, 1/l/i), para ditar a senha nova sem erro. */
+const READABLE = "abcdefghjkmnpqrstuvwxyz23456789";
+
+interface Row extends Record<string, SqlStorageValue> {
+  id: string; username: string; nick: string; avatar: string | null; silenced: number;
+}
+
+const hex = (bytes: ArrayBuffer | Uint8Array) =>
+  [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+
+async function derive(password: string, salt: string) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: new TextEncoder().encode(salt), iterations: ITERATIONS }, key, 256);
+  return hex(bits);
+}
+
+const sha256 = async (s: string) => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+
+/** Compara em tempo constante. */
+function same(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function checkPassword(password: unknown): asserts password is string {
+  if (typeof password !== "string" || password.length < PASSWORD_MIN) {
+    throw new Error(`A senha precisa de pelo menos ${PASSWORD_MIN} caracteres.`);
+  }
+  if (password.length > PASSWORD_MAX) throw new Error("A senha é longa demais.");
+}
+
+const toAccount = (r: Row): Account => ({
+  id: r.id, username: r.username, nick: r.nick, avatar: r.avatar, silenced: !!r.silenced,
+});
+
+/** Contas e sessões, no SQLite da sala. As senhas ficam só como PBKDF2 com sal. */
+export class Accounts {
+  constructor(private sql: SqlStorage) {
+    sql.exec(`
+      CREATE TABLE IF NOT EXISTS accounts (
+        id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, nick TEXT NOT NULL, avatar TEXT,
+        salt TEXT NOT NULL, hash TEXT NOT NULL, created INTEGER NOT NULL,
+        silenced INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account);
+    `);
+  }
+
+  async register(username: unknown, password: unknown, nick: unknown): Promise<Account> {
+    const user = typeof username === "string" ? username.trim().toLowerCase() : "";
+    if (!USERNAME.test(user)) {
+      throw new Error("Usuário: use de 3 a 20 letras minúsculas, números, ponto, traço ou sublinhado.");
+    }
+    checkPassword(password);
+    const clean = this.freeNick(nick);
+    if (this.byUsername(user)) throw new Error("Esse usuário já existe. Escolha outro.");
+    const salt = hex(random(16));
+    const id = hex(random(6));
+    this.sql.exec(`INSERT INTO accounts (id, username, nick, salt, hash, created) VALUES (?, ?, ?, ?, ?, ?)`,
+      id, user, clean, salt, await derive(password, salt), Date.now());
+    return this.get(id)!;
+  }
+
+  async login(username: unknown, password: unknown, now = Date.now()): Promise<Account> {
+    const user = typeof username === "string" ? username.trim().toLowerCase() : "";
+    const row = this.sql.exec<{ id: string; salt: string; hash: string; failed: number; locked_until: number }>(
+      `SELECT id, salt, hash, failed, locked_until FROM accounts WHERE username = ?`, user).toArray()[0];
+    if (row && row.locked_until > now) {
+      const minutes = Math.ceil((row.locked_until - now) / 60_000);
+      throw new Error(`Muitas tentativas. Tente de novo em ${minutes} ${minutes === 1 ? "minuto" : "minutos"}.`);
+    }
+    // Calcula o hash mesmo sem conta, para o tempo de resposta não revelar quem existe.
+    const hash = await derive(typeof password === "string" ? password.slice(0, PASSWORD_MAX) : "", row?.salt ?? "-");
+    if (!row || !same(hash, row.hash)) {
+      if (row) {
+        const failed = row.failed + 1;
+        this.sql.exec(`UPDATE accounts SET failed = ?, locked_until = ? WHERE id = ?`,
+          failed >= MAX_FAILS ? 0 : failed, failed >= MAX_FAILS ? now + LOCK_MS : 0, row.id);
+      }
+      throw new Error("Usuário ou senha incorretos.");
+    }
+    this.sql.exec(`UPDATE accounts SET failed = 0, locked_until = 0 WHERE id = ?`, row.id);
+    return this.get(row.id)!;
+  }
+
+  async openSession(account: string, now = Date.now()) {
+    const token = btoa(String.fromCharCode(...random(32))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    this.sql.exec(`DELETE FROM sessions WHERE expires <= ?`, now);
+    this.sql.exec(`INSERT INTO sessions (hash, account, expires) VALUES (?, ?, ?)`, await sha256(token), account, now + SESSION_MS);
+    return token;
+  }
+
+  /** A conta da sessão, ou null. Com `renew`, a sessão ganhou mais 90 dias e o cookie deve ser mandado de novo. */
+  async session(token: string, now = Date.now()): Promise<{ account: Account; renew: boolean } | null> {
+    if (!token || token.length > 100) return null;
+    const key = await sha256(token);
+    const row = this.sql.exec<{ account: string; expires: number }>(
+      `SELECT account, expires FROM sessions WHERE hash = ?`, key).toArray()[0];
+    if (!row || row.expires <= now) return null;
+    const account = this.get(row.account);
+    if (!account) return null;
+    const renew = row.expires - now < RENEW_MS;
+    if (renew) this.sql.exec(`UPDATE sessions SET expires = ? WHERE hash = ?`, now + SESSION_MS, key);
+    return { account, renew };
+  }
+
+  async closeSession(token: string) {
+    this.sql.exec(`DELETE FROM sessions WHERE hash = ?`, await sha256(token));
+  }
+
+  closeAll(account: string) {
+    this.sql.exec(`DELETE FROM sessions WHERE account = ?`, account);
+  }
+
+  get(id: string): Account | null {
+    const row = this.sql.exec<Row>(`SELECT id, username, nick, avatar, silenced FROM accounts WHERE id = ?`, id).toArray()[0];
+    return row ? toAccount(row) : null;
+  }
+
+  byUsername(username: string): Account | null {
+    const row = this.sql.exec<Row>(`SELECT id, username, nick, avatar, silenced FROM accounts WHERE username = ?`, username).toArray()[0];
+    return row ? toAccount(row) : null;
+  }
+
+  all(): Account[] {
+    return this.sql.exec<Row>(`SELECT id, username, nick, avatar, silenced FROM accounts ORDER BY lower(nick)`).toArray().map(toAccount);
+  }
+
+  setNick(id: string, nick: unknown): Account {
+    this.sql.exec(`UPDATE accounts SET nick = ? WHERE id = ?`, this.freeNick(nick, id), id);
+    return this.get(id)!;
+  }
+
+  setAvatar(id: string, avatar: string | null) {
+    this.sql.exec(`UPDATE accounts SET avatar = ? WHERE id = ?`, avatar, id);
+  }
+
+  setSilenced(id: string, on: boolean) {
+    this.sql.exec(`UPDATE accounts SET silenced = ? WHERE id = ?`, on ? 1 : 0, id);
+  }
+
+  async changePassword(id: string, current: unknown, next: unknown) {
+    const row = this.sql.exec<{ salt: string; hash: string }>(`SELECT salt, hash FROM accounts WHERE id = ?`, id).toArray()[0];
+    if (!row) throw new Error("Conta não encontrada.");
+    const typed = typeof current === "string" ? current.slice(0, PASSWORD_MAX) : "";
+    if (!same(await derive(typed, row.salt), row.hash)) throw new Error("A senha atual não confere.");
+    checkPassword(next);
+    await this.setPassword(id, next);
+  }
+
+  /** Gera uma senha nova (para ditar a quem esqueceu) e derruba as sessões da conta. */
+  async resetPassword(id: string) {
+    if (!this.get(id)) throw new Error("Conta não encontrada.");
+    const password = [...random(12)].map((b) => READABLE[b % READABLE.length]).join("");
+    await this.setPassword(id, password);
+    this.closeAll(id);
+    return password;
+  }
+
+  remove(id: string) {
+    this.closeAll(id);
+    this.sql.exec(`DELETE FROM accounts WHERE id = ?`, id);
+  }
+
+  private async setPassword(id: string, password: string) {
+    const salt = hex(random(16));
+    this.sql.exec(`UPDATE accounts SET salt = ?, hash = ?, failed = 0, locked_until = 0 WHERE id = ?`,
+      salt, await derive(password, salt), id);
+  }
+
+  /** Apelido limpo e que nenhuma outra conta usa (sem diferenciar maiúsculas). */
+  private freeNick(nick: unknown, self = "") {
+    const clean = cleanNick(nick);
+    if (!clean) throw new Error("Escolha um apelido.");
+    if (this.sql.exec(`SELECT 1 FROM accounts WHERE lower(nick) = lower(?) AND id != ?`, clean, self).toArray().length) {
+      throw new Error("Esse apelido já é de outra pessoa.");
+    }
+    return clean;
+  }
+}

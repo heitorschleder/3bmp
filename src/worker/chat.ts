@@ -1,5 +1,5 @@
 import {
-  CHAT_CHANNELS, CHAT_TEXT_MAX, FILE_MAX, isFileType, nickKey,
+  CHAT_CHANNELS, CHAT_TEXT_MAX, FILE_MAX, isFileType,
   type ChatChannel, type ChatFile, type ChatMessage, type FileType, type Reaction,
 } from "../shared/protocol";
 
@@ -19,7 +19,7 @@ const MAX_REACTIONS = 20;
 interface Row extends Record<string, SqlStorageValue> {
   id: number; channel: string; author: string; nick: string; text: string;
   file: string | null; type: string | null; name: string | null; w: number | null; h: number | null; at: number;
-  avatar: string | null;
+  avatar: string | null; edited: number | null;
 }
 
 /** Histórico do chat e arquivos de uma sala, no SQLite do próprio Durable Object. */
@@ -28,20 +28,16 @@ export class Chat {
     sql.exec(`
       CREATE TABLE IF NOT EXISTS messages (
         id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, author TEXT NOT NULL, nick TEXT NOT NULL,
-        text TEXT NOT NULL, file TEXT, w INTEGER, h INTEGER, name TEXT, at INTEGER NOT NULL);
+        text TEXT NOT NULL, file TEXT, w INTEGER, h INTEGER, name TEXT, at INTEGER NOT NULL, avatar TEXT, edited INTEGER);
       CREATE INDEX IF NOT EXISTS messages_channel ON messages (channel, id);
       CREATE TABLE IF NOT EXISTS files (
         id TEXT PRIMARY KEY, type TEXT NOT NULL, size INTEGER NOT NULL, author TEXT NOT NULL, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS parts (
         file TEXT NOT NULL, n INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (file, n));
       CREATE TABLE IF NOT EXISTS reactions (
-        message INTEGER NOT NULL, emoji TEXT NOT NULL, who TEXT NOT NULL, nick TEXT NOT NULL,
+        message INTEGER NOT NULL, emoji TEXT NOT NULL, who TEXT NOT NULL,
         PRIMARY KEY (message, emoji, who));
     `);
-    // Salas criadas antes da foto de perfil não têm a coluna.
-    if (!sql.exec(`SELECT 1 FROM pragma_table_info('messages') WHERE name = 'avatar'`).toArray().length) {
-      sql.exec(`ALTER TABLE messages ADD COLUMN avatar TEXT`);
-    }
   }
 
   /** As últimas mensagens de cada canal, e quais canais têm mais para trás. */
@@ -75,25 +71,41 @@ export class Chat {
     return this.select(`WHERE m.id = ?`, id)[0]!;
   }
 
-  /** Apaga a mensagem (e o arquivo dela) se for de quem pediu. Devolve se apagou. */
-  remove(id: number, author: string) {
-    const row = this.sql.exec<{ file: string | null }>(
-      `DELETE FROM messages WHERE id = ? AND author = ? RETURNING file`, id, author).toArray()[0];
+  /** Conta que escreveu a mensagem, ou null se ela não existe mais. */
+  author(id: number) {
+    return this.sql.exec<{ author: string }>(`SELECT author FROM messages WHERE id = ?`, id).toArray()[0]?.author ?? null;
+  }
+
+  /** Troca o texto da mensagem, se `allowed` aceitar o autor. */
+  edit(id: number, text: unknown, allowed: (author: string) => boolean, now = Date.now()) {
+    const row = this.sql.exec<{ author: string; file: string | null }>(`SELECT author, file FROM messages WHERE id = ?`, id).toArray()[0];
+    if (!row) throw new Error("Essa mensagem foi apagada");
+    if (!allowed(row.author)) throw new Error("Você não pode editar essa mensagem");
+    const clean = typeof text === "string" ? text.replace(/\r\n?/g, "\n").trim().slice(0, CHAT_TEXT_MAX) : "";
+    if (!clean && !row.file) throw new Error("A mensagem ficaria vazia. Para tirar, apague.");
+    this.sql.exec(`UPDATE messages SET text = ?, edited = ? WHERE id = ?`, clean, now, id);
+    return { text: clean, edited: now };
+  }
+
+  /** Apaga a mensagem (e o arquivo dela), se `allowed` aceitar o autor. Devolve se apagou. */
+  remove(id: number, allowed: (author: string) => boolean) {
+    const author = this.author(id);
+    if (author === null || !allowed(author)) return false;
+    const row = this.sql.exec<{ file: string | null }>(`DELETE FROM messages WHERE id = ? RETURNING file`, id).toArray()[0];
     if (!row) return false;
     if (row.file) this.dropFile(row.file);
     this.sql.exec(`DELETE FROM reactions WHERE message = ?`, id);
     return true;
   }
 
-  /** Liga ou desliga a reação de alguém. Devolve as reações da mensagem, ou null se ela não existe. */
-  react(id: number, emoji: string, nick: string): Reaction[] | null {
+  /** Liga ou desliga a reação da conta. Devolve as reações da mensagem, ou null se ela não existe. */
+  react(id: number, emoji: string, who: string): Reaction[] | null {
     if (!this.sql.exec(`SELECT 1 FROM messages WHERE id = ?`, id).toArray().length) return null;
-    const who = nickKey(nick);
     if (!changed(this.sql.exec(`DELETE FROM reactions WHERE message = ? AND emoji = ? AND who = ?`, id, emoji, who))) {
       const kinds = this.sql.exec<{ n: number }>(
         `SELECT COUNT(DISTINCT emoji) AS n FROM reactions WHERE message = ? AND emoji != ?`, id, emoji).one().n;
       if (kinds >= MAX_REACTIONS) throw new Error("Essa mensagem já tem reações demais");
-      this.sql.exec(`INSERT INTO reactions (message, emoji, who, nick) VALUES (?, ?, ?, ?)`, id, emoji, who, nick);
+      this.sql.exec(`INSERT INTO reactions (message, emoji, who) VALUES (?, ?, ?)`, id, emoji, who);
     }
     return this.reactions([id]).get(id) ?? [];
   }
@@ -102,13 +114,13 @@ export class Chat {
   private reactions(ids: number[]) {
     const out = new Map<number, Reaction[]>();
     if (!ids.length) return out;
-    const rows = this.sql.exec<{ message: number; emoji: string; nick: string }>(
-      `SELECT message, emoji, nick FROM reactions WHERE message IN (${ids.map(() => "?").join(",")}) ORDER BY rowid`, ...ids);
-    for (const { message, emoji, nick } of rows) {
+    const rows = this.sql.exec<{ message: number; emoji: string; who: string }>(
+      `SELECT message, emoji, who FROM reactions WHERE message IN (${ids.map(() => "?").join(",")}) ORDER BY rowid`, ...ids);
+    for (const { message, emoji, who } of rows) {
       const list = out.get(message) ?? [];
       const r = list.find((x) => x.emoji === emoji);
-      if (r) r.by.push(nick);
-      else list.push({ emoji, by: [nick] });
+      if (r) r.by.push(who);
+      else list.push({ emoji, by: [who] });
       out.set(message, list);
     }
     return out;
@@ -159,13 +171,13 @@ export class Chat {
 
   private select(where: string, ...args: SqlStorageValue[]) {
     const rows = this.sql.exec<Row>(
-      `SELECT m.id, m.channel, m.author, m.nick, m.avatar, m.text, m.file, f.type, m.name, m.w, m.h, m.at
+      `SELECT m.id, m.channel, m.author, m.nick, m.avatar, m.text, m.file, f.type, m.name, m.w, m.h, m.at, m.edited
        FROM messages m LEFT JOIN files f ON f.id = m.file ${where}`, ...args,
     ).toArray();
     const reactions = this.reactions(rows.map((r) => r.id));
     return rows.map((r): ChatMessage => ({
       id: r.id, channel: r.channel as ChatChannel, author: r.author, nick: r.nick, text: r.text, at: r.at,
-      avatar: r.avatar, reactions: reactions.get(r.id) ?? [],
+      avatar: r.avatar, reactions: reactions.get(r.id) ?? [], edited: r.edited,
       // Arquivo apagado para abrir espaço: a mensagem fica, marcada como sem arquivo.
       file: r.file ? { id: r.type ? r.file : "", type: (r.type ?? "image/png") as FileType, name: r.name ?? "", w: r.w ?? 0, h: r.h ?? 0 } : null,
     }));

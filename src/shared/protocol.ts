@@ -50,7 +50,7 @@ export interface ChatFile {
   h: number;
 }
 
-/** Uma reação: o emoji e os nicknames de quem reagiu, na ordem. */
+/** Uma reação: o emoji e as contas de quem reagiu, na ordem. */
 export interface Reaction {
   emoji: string;
   by: string[];
@@ -59,35 +59,53 @@ export interface Reaction {
 export interface ChatMessage {
   id: number;
   channel: ChatChannel;
-  /** Id público de quem escreveu (o mesmo de `Peer.id`). */
+  /** Conta de quem escreveu (o mesmo de `Peer.id`). */
   author: string;
+  /** Apelido e foto na hora em que escreveu; a tela prefere os atuais da conta. */
   nick: string;
-  /** Foto de perfil de quem escreveu, na hora em que escreveu. */
   avatar: string | null;
   reactions: Reaction[];
   text: string;
   file: ChatFile | null;
   /** Milissegundos desde 1970. */
   at: number;
+  /** Quando foi editada pela última vez, ou null. */
+  edited: number | null;
 }
 
-/** Foto de perfil: hash do conteúdo, servida em /api/rooms/:sala/avatars/:hash. */
+/** Foto de perfil: hash do conteúdo, servida em /api/avatars/:hash. */
 export const AVATAR_ID = /^[a-f0-9]{24}$/;
 export const AVATAR_MAX = 256 * 1024;
 export const AVATAR_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 
-/** Etiqueta com nome e cor que qualquer pessoa da sala pode pôr em alguém. */
+/**
+ * Etiqueta com nome e cor. Sem poderes, qualquer pessoa cria e põe em alguém;
+ * com poderes (ver powers.ts) é um cargo. A tag `fixed` é a Admin.
+ */
 export interface Tag {
   id: number;
   name: string;
   /** Cor no formato #rrggbb. */
   color: string;
+  perms: number;
+  fixed: boolean;
 }
 export const TAG_NAME_MAX = 20;
 export const TAGS_MAX = 40;
 export const TAG_COLOR = /^#[0-9a-f]{6}$/;
-/** Tags são por nickname (sem diferenciar maiúsculas), que é o que se mantém entre uma visita e outra. */
-export const nickKey = (nick: string) => nick.toLowerCase();
+
+/** Conta de alguém do grupo. O `id` é o mesmo de `Peer.id` e do autor das mensagens. */
+export interface Account {
+  id: string;
+  username: string;
+  nick: string;
+  avatar: string | null;
+  /** Silenciada pela moderação: ninguém ouve o microfone dela. */
+  silenced: boolean;
+}
+export const USERNAME = /^[a-z0-9_.-]{3,20}$/;
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 200;
 
 /** Aviso no topo da sala. Cada pessoa manda um a cada `BANNER_COOLDOWN_MS`, e eles entram numa fila. */
 export interface Banner {
@@ -106,9 +124,11 @@ export function isEmoji(v: unknown): v is string {
 }
 
 export interface Peer {
+  /** Id da conta. */
   id: string;
   nick: string;
   avatar: string | null;
+  silenced: boolean;
   share: ShareInfo | null;
   voice: VoiceInfo | null;
   /** Telas que esta pessoa está recebendo: id de quem transmite -> camada. */
@@ -135,20 +155,33 @@ export interface Requests {
    */
   listen: { in: { peer: string }; out: { sdp: string; session: string } };
   listenAnswer: { in: { session: string; sdp: string }; out: {} };
-  /** Escreve no chat. `file` é o id devolvido pelo envio do arquivo (POST /api/rooms/:sala/files). */
+  /** Escreve no chat. `file` é o id devolvido pelo envio do arquivo (POST /api/files). */
   say: { in: { channel: ChatChannel; text: string; file: string | null; w: number; h: number; name: string }; out: {} };
-  /** Apaga uma mensagem sua. */
+  /** Apaga uma mensagem (sua, ou de outro com o poder de apagar). */
   unsay: { in: { id: number }; out: {} };
+  /** Edita o texto de uma mensagem (sua, ou de outro com o poder de editar). */
+  edit: { in: { id: number; text: string }; out: {} };
   /** Liga ou desliga a minha reação com esse emoji. */
   react: { in: { id: number; emoji: string }; out: {} };
-  /** Troca a foto de perfil (hash devolvido pelo envio em POST /api/rooms/:sala/avatars). */
-  profile: { in: { avatar: string | null }; out: {} };
-  tagCreate: { in: { name: string; color: string }; out: { id: number } };
+  /** Troca o apelido e/ou a foto (hash devolvido pelo envio em POST /api/avatars). */
+  profile: { in: { nick?: string; avatar?: string | null }; out: {} };
+  /** Troca a própria senha. */
+  password: { in: { current: string; next: string }; out: {} };
+  tagCreate: { in: { name: string; color: string; perms: number }; out: { id: number } };
+  tagUpdate: { in: { id: number; name: string; color: string; perms: number }; out: {} };
   tagDelete: { in: { id: number }; out: {} };
-  /** Põe ou tira a tag do nickname. */
-  tagSet: { in: { nick: string; tag: number; on: boolean }; out: {} };
+  /** Põe ou tira a tag da conta. */
+  tagSet: { in: { account: string; tag: number; on: boolean }; out: {} };
   /** Manda um aviso para o banner. Devolve quando a pessoa pode mandar o próximo. */
   bannerPost: { in: { text: string }; out: { next: number } };
+  /** Derruba o aviso que está no ar. */
+  bannerDrop: { in: {}; out: {} };
+  /** Moderação. */
+  kick: { in: { account: string }; out: {} };
+  move: { in: { account: string; channel: VoiceChannel | null }; out: {} };
+  silence: { in: { account: string; on: boolean }; out: {} };
+  resetPassword: { in: { account: string }; out: { password: string } };
+  removeAccount: { in: { account: string }; out: {} };
   /** Mensagens mais antigas que `before`, da mais antiga para a mais nova. */
   history: { in: { channel: ChatChannel; before: number }; out: { messages: ChatMessage[]; more: boolean } };
   /** Bytes de vídeo recebidos desde o último relatório; devolve o total do mês. */
@@ -164,17 +197,22 @@ export interface UsageStatus {
 export type Op = keyof Requests;
 
 export type ClientMessage =
-  | { t: "hello"; nick: string; token: string }
+  | { t: "hello" }
   | { [K in Op]: { t: "req"; n: number; op: K; args: Requests[K]["in"] } }[Op];
 
 export type ServerMessage =
   | { t: "welcome"; id: string; iceServers: IceServer[]; usage: UsageStatus; voiceIdleMinutes: number }
+  /** Todas as contas, com e sem login. */
+  | { t: "accounts"; accounts: Account[] }
   | { t: "state"; peers: Peer[] }
   /** Ao entrar, as últimas mensagens de cada canal (`replace`); depois, cada mensagem nova. */
   | { t: "chat"; messages: ChatMessage[]; replace?: boolean; more?: ChatChannel[] }
   | { t: "unchat"; id: number }
+  | { t: "edit"; id: number; text: string; edited: number }
+  /** A moderação mudou você de canal de voz (null: tirou do canal). */
+  | { t: "moved"; channel: VoiceChannel | null }
   | { t: "react"; id: number; reactions: Reaction[] }
-  /** Tags da sala e de quem é cada uma (chave: `nickKey`). */
+  /** Tags da sala e de quem é cada uma (chave: id da conta). */
   | { t: "tags"; tags: Tag[]; assigned: Record<string, number[]> }
   | { t: "banner"; banner: Banner }
   | { t: "res"; n: number; data: unknown }
@@ -190,10 +228,13 @@ export interface IceServer {
 export const CLOSE_REPLACED = 4001;
 export const CLOSE_FULL = 4002;
 export const CLOSE_BAD_REQUEST = 4003;
-export const CLOSE_BAD_LINK = 4004;
+/** Tirado da sala pela moderação. */
+export const CLOSE_KICKED = 4005;
+export const CLOSE_REMOVED = 4006;
+/** Sem sessão válida (saiu, senha trocada, sessão vencida). */
+export const CLOSE_SIGNED_OUT = 4007;
 
 export const NICK_MAX = 24;
-export const ROOM_ID = /^[a-z0-9]{24}$/;
 
 export function cleanNick(raw: unknown): string {
   if (typeof raw !== "string") return "";
