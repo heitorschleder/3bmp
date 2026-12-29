@@ -340,6 +340,10 @@ export class RoomClient {
       // Silenciado pela moderação: o microfone desliga e fica travado.
       if (this.account.value.silenced && !this.voice.muted.value) this.voice.setMuted(true);
       this.voice.reconcile();
+    } else if (msg.t === "moved" && msg.released) {
+      // Saiu da prisão. A conta (com jailed false) chega antes, então já pode entrar na voz.
+      this.notice.value = msg.channel ? "" : "Você saiu da prisão. Entre no canal de voz que quiser.";
+      if (msg.channel) void this.voice.join(msg.channel);
     } else if (msg.t === "moved") {
       this.voice.movedTo(msg.channel);
       this.notice.value = msg.jail ? "Você foi mandado para a prisão: lá não tem canal de voz nem como começar a compartilhar a tela."

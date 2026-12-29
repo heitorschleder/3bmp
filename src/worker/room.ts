@@ -475,10 +475,13 @@ export class Room extends DurableObject<Env> {
       return {};
     },
 
-    jail: async (ws, { account, on }) => {
+    jail: async (ws, { account, on, channel }) => {
       this.check(ws, POWERS.MOVE, account);
+      if (channel !== undefined && (on === true || !isVoiceChannel(channel))) throw new Error("Pedido inválido");
       if (account === member(ws)!.id) throw new Error("Você não pode mandar a si mesmo para a prisão");
       this.accounts.setJailed(account, on === true);
+      // A conta nova vai antes do aviso: quem é solto já entra na voz ao recebê-lo.
+      this.broadcastAccounts();
       if (on === true) {
         // Sai da voz; a tela, se estiver compartilhando, continua.
         for (const [target, m] of this.members()) {
@@ -486,8 +489,12 @@ export class Room extends DurableObject<Env> {
           if (m.voice) update(target, (t) => { t.voice = null; });
           send(target, { t: "moved", channel: null, jail: true });
         }
+      } else {
+        // Solta: a pessoa é avisada e, se foi arrastada para um canal, o navegador dela entra nele.
+        for (const [target, m] of this.members()) {
+          if (m.id === account) send(target, { t: "moved", channel: channel ?? null, released: true });
+        }
       }
-      this.broadcastAccounts();
       this.broadcast();
       return {};
     },

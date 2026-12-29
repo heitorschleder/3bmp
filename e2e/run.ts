@@ -44,6 +44,8 @@ async function open(nick: string, url = base): Promise<Page> {
     w.pcs = [];
     w.meterEvery = 2000;
     w.chimes = [];
+    // O microfone falso é um tom contínuo, que a supressão com IA apaga como ruído: os testes de voz usam a do navegador.
+    if (!localStorage.getItem("noiseMode")) localStorage.setItem("noiseMode", "browser");
     // Microfone da voz: um tom contínuo, para "falar" sempre que não estiver mutado.
     const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async (c) => {
@@ -371,12 +373,21 @@ try {
   await ana.getByRole("button", { name: "Definir" }).click();
   await ana.keyboard.press("F8");
   await ana.getByText("F8", { exact: true }).waitFor();
-  const noise = ana.getByRole("checkbox", { name: /Supressão de ruído/ });
-  assert.equal(await noise.isChecked(), true, "supressão de ruído vem ligada");
-  await noise.click();
-  await until("desligar a supressão fica salvo", () => ana.evaluate(() => localStorage.getItem("noiseSuppression")), (v) => v === "0");
-  await noise.click();
-  await until("e religar também", () => ana.evaluate(() => localStorage.getItem("noiseSuppression")), (v) => v === "1");
+  // Supressão com IA: o tom contínuo do microfone falso é ruído para ela, então some para Beto. Prova que o filtro está no caminho.
+  const noise = ana.getByLabel("Supressão de ruído");
+  const plain = (await hearing(beto))[0]!;
+  await noise.selectOption("gtcrn");
+  await until("GTCRN apaga o tom contínuo para Beto", () => hearing(beto), (l) => l.length === 1 && l[0]! < plain / 4);
+  // O RNNoise deixa um tom puro passar (parece voz para ele): aqui só se confere que a voz segue chegando.
+  await noise.selectOption("rnnoise");
+  await until("com RNNoise a voz continua chegando", () => hearing(beto), (l) => l.length === 1 && l[0]! > 0.01);
+  assert.equal(await ana.getByText("Não deu para ligar a supressão").count(), 0);
+  await ana.getByLabel("Ouvir minha voz para testar (use fone)").check();
+  await noise.selectOption("browser");
+  await until("só com a do navegador, Beto volta a ouvir o tom", () => hearing(beto), (l) => l.length === 1 && l[0]! > plain / 2);
+  assert.equal(await ana.evaluate(() => localStorage.getItem("noiseMode")), "browser");
+  await ana.getByLabel("Ouvir minha voz para testar (use fone)").uncheck();
+  console.log("  ok  supressão com IA (RNNoise e GTCRN) entra e sai sem derrubar a voz", plain);
   await ana.keyboard.press("Escape");
   const betoHeard = (await chimes(beto)).length;
   await ana.keyboard.press("F8");
@@ -720,11 +731,12 @@ try {
   await prisoners(ana).filter({ hasText: "Caio" }).dragTo(ana.getByRole("button", { name: /^Geral/ }));
   await prisoners(caio).first().waitFor({ state: "detached" });
   assert.equal(await caio.getByRole("button", { name: "Compartilhar tela" }).isDisabled(), false);
-  await caio.getByRole("button", { name: /^Geral/ }).click();
+  // Solto ao ser arrastado para Geral, Caio já entra em Geral sozinho.
   await caio.getByText("Conectado em Geral").waitFor();
+  await until("Beto vê Caio em Geral", () => inChannel(beto, "Geral"), (l) => l.some((t) => t.includes("Caio")));
   await (await openCard(beto, "Caio")).getByText("Foi para a prisão 1 vez").waitFor();
   await beto.keyboard.press("Escape");
-  console.log("  ok  Prisão: sai da voz, a tela segue, não entra em voz nem compartilha de novo, e a conta de idas fica");
+  console.log("  ok  Prisão: sai da voz, a tela segue, não entra em voz nem compartilha de novo; arrastado para Geral, volta direto, e a conta de idas fica");
   await caio.getByRole("button", { name: "Sair do canal de voz" }).click();
   await beto.getByRole("button", { name: "Sair do canal de voz" }).click();
 

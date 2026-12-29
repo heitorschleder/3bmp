@@ -90,16 +90,16 @@ const canDrag = (room: RoomClient, peer: Peer) =>
 
 const jailed = (room: RoomClient, account: string) => !!room.accountOf(account)?.jailed;
 
-function setJail(room: RoomClient, peer: Peer, on: boolean) {
-  room.request("jail", { account: peer.id, on }).then(
-    () => toast.success(on ? `${peer.nick} foi para a prisão` : `${peer.nick} saiu da prisão`),
+function setJail(room: RoomClient, peer: Peer, on: boolean, channel?: VoiceChannel) {
+  room.request("jail", { account: peer.id, on, ...(channel ? { channel } : {}) }).then(
+    () => toast.success(on ? `${peer.nick} foi para a prisão` : channel ? `${peer.nick} saiu da prisão e foi para ${channel}` : `${peer.nick} saiu da prisão`),
     (e) => toast.error(e instanceof Error ? e.message : "Não deu certo"),
   );
 }
 
 function moveTo(room: RoomClient, peer: Peer, channel: VoiceChannel) {
-  // Arrastar alguém da prisão para um canal solta a pessoa; ela entra no canal que quiser.
-  if (jailed(room, peer.id)) return setJail(room, peer, false);
+  // Arrastar alguém da prisão para um canal solta a pessoa e a põe nesse canal.
+  if (jailed(room, peer.id)) return setJail(room, peer, false, channel);
   room.request("move", { account: peer.id, channel }).then(
     () => toast.success(`${peer.nick} foi para ${channel}`),
     (e) => toast.error(e instanceof Error ? e.message : "Não deu para mover"),

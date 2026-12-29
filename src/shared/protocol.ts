@@ -200,8 +200,8 @@ export interface Requests {
   /** Moderação. */
   kick: { in: { account: string }; out: {} };
   move: { in: { account: string; channel: VoiceChannel | null }; out: {} };
-  /** Manda para a prisão (on) ou solta. Usa o poder Mover pessoas. */
-  jail: { in: { account: string; on: boolean }; out: {} };
+  /** Manda para a prisão (on) ou solta; soltando com `channel`, a pessoa volta direto para esse canal de voz. Usa o poder Mover pessoas. */
+  jail: { in: { account: string; on: boolean; channel?: VoiceChannel }; out: {} };
   silence: { in: { account: string; on: boolean }; out: {} };
   resetPassword: { in: { account: string }; out: { password: string } };
   removeAccount: { in: { account: string }; out: {} };
@@ -233,7 +233,8 @@ export type ServerMessage =
   | { t: "unchat"; id: number }
   | { t: "edit"; id: number; text: string; edited: number }
   /** A moderação mudou você de canal de voz (null: tirou do canal). */
-  | { t: "moved"; channel: VoiceChannel | null; jail?: boolean }
+  /** `jail`: foi para a prisão; `released`: saiu dela (com `channel`, entra nesse canal). */
+  | { t: "moved"; channel: VoiceChannel | null; jail?: boolean; released?: boolean }
   | { t: "react"; id: number; reactions: Reaction[] }
   /** Tags da sala e de quem é cada uma (chave: id da conta). */
   | { t: "tags"; tags: Tag[]; assigned: Record<string, number[]> }

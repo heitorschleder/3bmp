@@ -18,7 +18,7 @@ import { avatar as pixelAvatar } from "../bitmap";
 import { DOWNLOAD_URL, desktop, globalHotkey, offerDownload } from "../desktop";
 import { hotkeyFrom, hotkeyLabel, muteHotkey, setMuteHotkey, setSounds, sounds } from "../people";
 import type { RoomClient } from "../room";
-import { MAX_VOICE_VOLUME, storedVoiceVolume } from "../voice";
+import { MAX_VOICE_VOLUME, NOISE_MODES, storedVoiceVolume, type NoiseMode } from "../voice";
 
 /** Foto de perfil, ou o desenho gerado do nickname para quem não escolheu uma. */
 export function Avatar({ room, nick, avatar, className = "" }: {
@@ -473,6 +473,14 @@ function VoiceVolume({ room, peer }: { room: RoomClient; peer: Peer }) {
 }
 
 /** Atalho para ligar e desligar o microfone e os sons de entrada e saída. */
+/** Nome e explicação de cada modo de supressão de ruído. */
+const NOISE_LABEL: Record<NoiseMode, [string, string]> = {
+  gtcrn: ["Forte, com IA (GTCRN)", "Tira teclado, clique de mouse, ventilador e fundo. A voz vai com qualidade de chamada de celular, um pouco menos brilhante."],
+  rnnoise: ["Leve, com IA (RNNoise)", "Voz mais cheia, mas deixa passar parte do teclado e dos cliques."],
+  browser: ["Só a do navegador", "Mais leve: tira ruído constante, como ventilador, mas deixa passar teclado."],
+  off: ["Desligada", "Sua voz vai como o microfone capta."],
+};
+
 export function VoiceSettings({ room }: { room: RoomClient }) {
   const [recording, setRecording] = useState(false);
   const key = muteHotkey.value;
@@ -518,13 +526,20 @@ export function VoiceSettings({ room }: { room: RoomClient }) {
             {offerDownload && <> No <a href={DOWNLOAD_URL} class="underline underline-offset-2 hover:text-foreground">app para Windows</a> funciona com o jogo em foco.</>}
           </p>
         </section>
-        <div class="flex items-start gap-2">
-          <Checkbox id="noise" className="mt-0.5" checked={room.voice.noiseSuppression.value}
-            onCheckedChange={(v) => void room.voice.setNoiseSuppression(v === true)} />
-          <Label htmlFor="noise" className="grid gap-0.5 font-normal">
-            Supressão de ruído
-            <span class="text-xs text-muted-foreground">Tira teclado, ventilador e barulho de fundo da sua voz.</span>
-          </Label>
+        <div class="grid gap-1.5">
+          <Label htmlFor="noise" className="font-normal">Supressão de ruído</Label>
+          <NativeSelect id="noise" size="sm" className="w-full" value={room.voice.noiseMode.value}
+            onChange={(e) => void room.voice.setNoiseMode(e.currentTarget.value as NoiseMode)}>
+            {NOISE_MODES.map((m) => <NativeSelectOption key={m} value={m}>{NOISE_LABEL[m][0]}</NativeSelectOption>)}
+          </NativeSelect>
+          <span class="text-xs text-muted-foreground">{NOISE_LABEL[room.voice.noiseMode.value][1]}</span>
+          {room.voice.channel.value && (
+            <div class="flex items-center gap-2 pt-1">
+              <Checkbox id="hear-myself" checked={room.voice.hearMyself.value}
+                onCheckedChange={(v) => room.voice.setHearMyself(v === true)} />
+              <Label htmlFor="hear-myself" className="font-normal">Ouvir minha voz para testar (use fone)</Label>
+            </div>
+          )}
         </div>
         <div class="flex items-center gap-2">
           <Checkbox id="sounds" checked={sounds.value} onCheckedChange={(v) => setSounds(v === true)} />

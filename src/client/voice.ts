@@ -36,8 +36,10 @@ export class Voice {
   readonly status = signal<"off" | "connecting" | "on">("off");
   readonly muted = signal(localStorage.getItem("voiceMuted") === "1");
   readonly deaf = signal(false);
-  /** Supressão de ruído do navegador (ligada por padrão). */
-  readonly noiseSuppression = signal(localStorage.getItem("noiseSuppression") !== "0");
+  /** Supressão de ruído: com IA (GTCRN por padrão), só a do navegador, ou nenhuma. */
+  readonly noiseMode = signal<NoiseMode>(storedNoiseMode());
+  /** Ouvindo a própria voz já tratada, para testar a supressão (com fone). */
+  readonly hearMyself = signal(false);
   /** Ids de quem está falando agora, incluindo eu. */
   readonly speaking = signal<ReadonlySet<string>>(new Set());
   /** Falta pouco para sair por inatividade. */
@@ -47,7 +49,11 @@ export class Voice {
   idleMinutes = 30;
   pc: RTCPeerConnection | null = null;
 
+  /** O microfone como vem do aparelho. */
   private mic: MediaStream | null = null;
+  /** O que sai para os outros: a voz depois do filtro (ou o próprio microfone, sem filtro de IA). */
+  private sent: MediaStreamTrack | null = null;
+  private chain: { source: MediaStreamAudioSourceNode; out: AudioNode; filter: (AudioNode & { destroy(): void }) | null; echo: GainNode } | null = null;
   private ctx: AudioContext | null = null;
   private meter: AnalyserNode | null = null;
   private heard = new Map<string, number>();
@@ -65,7 +71,8 @@ export class Voice {
     if (this.channel.value === channel && this.status.value !== "off") return;
     if (this.api.jailed()) return this.api.notice("Você está na prisão: lá não tem canal de voz. Espere alguém soltar você.");
     if (!this.mic) {
-      this.ctx ??= new AudioContext();
+      // 48 kHz: a taxa do Opus e a que o RNNoise espera.
+      this.ctx ??= new AudioContext({ sampleRate: 48_000 });
       void this.ctx.resume();
       try {
         this.mic = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() });
@@ -77,7 +84,7 @@ export class Voice {
         this.release();
         return;
       }
-      this.watchMic();
+      await this.buildChain();
       this.applyMute();
     }
     batch(() => {
@@ -139,22 +146,83 @@ export class Voice {
     if (!this.mic) return;
     try {
       const next = await navigator.mediaDevices.getUserMedia({ audio: micConstraints() });
-      const track = next.getAudioTracks()[0]!;
-      await this.pc?.getSenders().find((s) => s.track?.kind === "audio")?.replaceTrack(track);
-      this.mic.getTracks().forEach((t) => t.stop());
+      const old = this.mic;
       this.mic = next;
-      this.watchMic();
+      await this.buildChain();
+      await this.pc?.getSenders().find((s) => s.track?.kind === "audio")?.replaceTrack(this.sent);
+      old.getTracks().forEach((t) => t.stop());
       this.applyMute();
     } catch (e) {
       this.api.notice(`Não foi possível trocar o microfone. ${describe(e).message}`);
     }
   }
 
-  /** Liga ou desliga a supressão de ruído; o microfone é reaberto com a escolha nova. */
-  async setNoiseSuppression(on: boolean) {
-    this.noiseSuppression.value = on;
-    localStorage.setItem("noiseSuppression", on ? "1" : "0");
+  /** Troca o tipo de supressão de ruído; o microfone é reaberto com a escolha nova, sem sair do canal. */
+  async setNoiseMode(mode: NoiseMode) {
+    this.noiseMode.value = mode;
+    localStorage.setItem("noiseMode", mode);
     if (this.mic) await this.setMic(localStorage.getItem("micDevice") ?? "");
+  }
+
+  /** Liga ou desliga o retorno da própria voz, já com o filtro, para comparar os modos. */
+  setHearMyself(on: boolean) {
+    this.hearMyself.value = on;
+    if (this.chain) this.chain.echo.gain.value = on ? 1 : 0;
+  }
+
+  /**
+   * Microfone -> filtro de IA (se escolhido) -> o que é enviado. O medidor de fala lê a saída do
+   * filtro, então teclado e barulho filtrados não acendem o "falando".
+   */
+  private async buildChain() {
+    const ctx = this.ctx;
+    const mic = this.mic;
+    if (!ctx || !mic) return;
+    this.dropChain();
+    const source = ctx.createMediaStreamSource(mic);
+    const mode = this.noiseMode.value;
+    let filter: (AudioNode & { destroy(): void }) | null = null;
+    if (mode === "rnnoise" || mode === "gtcrn") {
+      try {
+        filter = await (await import("./noise")).aiFilter(ctx, mode);
+      } catch (e) {
+        report("voice:noise-error", { mode, ...describe(e) });
+        this.api.notice("Não deu para ligar a supressão de ruído com IA neste aparelho. Ficou a do navegador.");
+      }
+      // O microfone pode ter mudado enquanto o filtro carregava.
+      if (this.mic !== mic) return filter?.destroy();
+    }
+    const out: AudioNode = filter ?? source;
+    if (filter) source.connect(filter);
+    const meter = ctx.createAnalyser();
+    meter.fftSize = 1024;
+    out.connect(meter);
+    this.meter = meter;
+    const echo = ctx.createGain();
+    echo.gain.value = this.hearMyself.value ? 1 : 0;
+    out.connect(echo).connect(ctx.destination);
+    if (filter) {
+      const dest = ctx.createMediaStreamDestination();
+      out.connect(dest);
+      this.sent = dest.stream.getAudioTracks()[0]!;
+    } else {
+      this.sent = mic.getAudioTracks()[0] ?? null;
+    }
+    this.chain = { source, out, filter, echo };
+  }
+
+  private dropChain() {
+    const c = this.chain;
+    this.chain = null;
+    this.meter?.disconnect();
+    this.meter = null;
+    if (!c) return;
+    c.source.disconnect();
+    c.out.disconnect();
+    c.echo.disconnect();
+    c.filter?.destroy();
+    if (this.sent && this.sent !== this.mic?.getAudioTracks()[0]) this.sent.stop();
+    this.sent = null;
   }
 
   /** A moderação mudou o meu canal (o microfone segue publicado), ou me tirou do canal (null). */
@@ -210,7 +278,7 @@ export class Voice {
 
   private async publish(attempt = 0, run = ++this.run): Promise<void> {
     const channel = this.channel.value;
-    const track = this.mic?.getAudioTracks()[0];
+    const track = this.sent;
     if (!channel || !track) return;
     this.pc?.close();
     const pc = (this.pc = new RTCPeerConnection({ iceServers: this.api.ice(), bundlePolicy: "max-bundle" }));
@@ -280,16 +348,9 @@ export class Voice {
     if (warn !== this.idleWarning.value) this.idleWarning.value = warn;
   }
 
-  private watchMic() {
-    if (!this.ctx || !this.mic) return;
-    this.meter?.disconnect();
-    this.meter = this.ctx.createAnalyser();
-    this.meter.fftSize = 1024;
-    this.ctx.createMediaStreamSource(this.mic).connect(this.meter);
-  }
-
   private applyMute() {
     this.mic?.getAudioTracks().forEach((t) => (t.enabled = !this.muted.value));
+    if (this.sent) this.sent.enabled = !this.muted.value;
   }
 
   private sendState() {
@@ -308,10 +369,10 @@ export class Voice {
     this.pc?.close();
     this.pc = null;
     this.closeListeners();
+    this.dropChain();
     this.mic?.getTracks().forEach((t) => t.stop());
     this.mic = null;
-    this.meter?.disconnect();
-    this.meter = null;
+    this.hearMyself.value = false;
     batch(() => {
       this.channel.value = null;
       this.status.value = "off";
@@ -418,10 +479,21 @@ class Listener {
   }
 }
 
-/** Microfone com o tratamento de voz do navegador: eco, ruído e ganho. */
+export type NoiseMode = "off" | "browser" | "rnnoise" | "gtcrn";
+export const NOISE_MODES: NoiseMode[] = ["gtcrn", "rnnoise", "browser", "off"];
+
+function storedNoiseMode(): NoiseMode {
+  const saved = localStorage.getItem("noiseMode") as NoiseMode | null;
+  if (saved && NOISE_MODES.includes(saved)) return saved;
+  // Quem desligou a supressão antiga (só a do navegador) continua sem.
+  // Padrão: GTCRN, que nos testes zerou cliques de teclado sem baixar a voz (o RNNoise só reduziu pela metade).
+  return localStorage.getItem("noiseSuppression") === "0" ? "off" : "gtcrn";
+}
+
+/** Microfone com o tratamento de voz do navegador: eco, ruído e ganho. A supressão do navegador fica junto da de IA. */
 function micConstraints(): MediaTrackConstraints {
   const device = localStorage.getItem("micDevice");
-  const clean = localStorage.getItem("noiseSuppression") !== "0";
+  const clean = storedNoiseMode() !== "off";
   return {
     ...(device ? { deviceId: { ideal: device } } : {}),
     echoCancellation: true, noiseSuppression: clean, autoGainControl: true, channelCount: 1,
