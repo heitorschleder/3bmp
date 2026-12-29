@@ -1,5 +1,5 @@
-import { ActivityIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, LogOutIcon, MonitorUpIcon, MonitorXIcon, UsersIcon } from "lucide-react";
-import { useEffect, useState } from "preact/hooks";
+import { ActivityIcon, HashIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, LogOutIcon, MonitorIcon, MonitorUpIcon, MonitorXIcon, UsersIcon, UsersRoundIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { TEXT_CHANNEL, type ChatChannel } from "../../shared/protocol";
@@ -10,7 +10,8 @@ import type { RoomClient } from "../room";
 import { CrestLayout } from "./App";
 import { ClosedTile, OwnTile, WatchTile } from "./Tile";
 import { Banner, BannerDialog } from "./Banner";
-import { ChatPanel } from "./ChatPanel";
+import { ChatPanel, channelLabel } from "./ChatPanel";
+import { MemberList, MembersDialog } from "./Members";
 import { Unread, VoicePanel } from "./VoicePanel";
 
 const canShare = !!navigator.mediaDevices?.getDisplayMedia;
@@ -48,6 +49,17 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
   const usage = room.usage.value;
   const showUsage = usage && (stats || usage.used >= usage.limit * 0.8);
   const chatChannel = room.chat.open.value;
+  const [members, setMembers] = useState(false);
+  // O centro mostra uma coisa por vez: as telas ou o chat aberto.
+  const [view, setView] = useState<"screens" | "chat">("screens");
+  useLayoutEffect(() => setView(chatChannel ? "chat" : "screens"), [chatChannel]);
+  const watching = (sharing === "off" ? 0 : 1) + watchers.size;
+  const lastWatching = useRef(watching);
+  useLayoutEffect(() => {
+    // Abrir uma tela (a de alguém ou a sua) traz as telas de volta para o centro.
+    if (watching > lastWatching.current) setView("screens");
+    lastWatching.current = watching;
+  }, [watching]);
 
   useEffect(() => {
     if (!notice) return;
@@ -115,16 +127,33 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
   const closed = peers.filter((p) => p.id !== me && p.share && !watchers.has(p.id));
   const tiles = open.length + closed.length + (sharing === "off" ? 0 : 1);
   const nickOf = (id: string) => peers.find((p) => p.id === id)?.nick ?? "Alguém";
+  const chatShown = !!chatChannel && (view === "chat" || tiles === 0);
+  const toggleChat = () => {
+    if (chatShown) room.chat.show(null);
+    else if (chatChannel) setView("chat");
+    else room.chat.show((localStorage.getItem("chatLast") as ChatChannel | null) ?? TEXT_CHANNEL);
+  };
   const columns = COLUMNS[tiles] ?? (tiles <= 9 ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-4");
 
   return (
     <div class="flex h-dvh flex-col">
     <Banner room={room} />
-    <div class={`grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[minmax(0,1fr)_auto] ${chatChannel ? "md:grid-cols-[15rem_minmax(0,1fr)_20rem] xl:grid-cols-[15rem_minmax(0,1fr)_24rem]" : "md:grid-cols-[15rem_minmax(0,1fr)]"}`}>
+    <div class="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[15rem_minmax(0,1fr)_16rem]">
       <div class="grid min-h-0 max-md:max-h-[42dvh]">
         <VoicePanel room={room} />
       </div>
-      <main class={`grid auto-rows-[minmax(14rem,1fr)] gap-2 overflow-y-auto p-2 sm:auto-rows-[minmax(0,1fr)] ${columns}`}>
+      <div class="flex min-h-0 flex-col">
+      {chatChannel && tiles > 0 && (
+        <div role="tablist" aria-label="O que ver" class="flex gap-1 border-b bg-card px-2 pt-2 max-md:hidden">
+          <CenterTab selected={!chatShown} onSelect={() => setView("screens")}>
+            <MonitorIcon />Telas <span class="tabular-nums text-muted-foreground">({tiles})</span>
+          </CenterTab>
+          <CenterTab selected={chatShown} onSelect={() => setView("chat")}>
+            <HashIcon />{channelLabel(chatChannel)}
+          </CenterTab>
+        </div>
+      )}
+      <main hidden={chatShown} class={`grid min-h-0 flex-1 auto-rows-[minmax(14rem,1fr)] gap-2 overflow-y-auto p-2 sm:auto-rows-[minmax(0,1fr)] ${columns}`}>
         {open.map((w) => (
           <WatchTile key={w.peer} room={room} watcher={w} nick={nickOf(w.peer)} stats={stats}
             share={peers.find((p) => p.id === w.peer)?.share ?? null} />
@@ -146,18 +175,23 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
           </div>
         )}
       </main>
-      {chatChannel && <ChatPanel room={room} channel={chatChannel} />}
+      {chatShown && <ChatPanel room={room} channel={chatChannel} />}
+      </div>
+      <aside aria-label="Membros" class="min-h-0 overflow-y-auto border-l bg-card max-lg:hidden">
+        <MemberList room={room} />
+      </aside>
 
       <footer class="col-span-full flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t bg-card px-3 py-2">
         <AppInvite />
         <div class="flex flex-wrap items-center gap-1.5 max-sm:w-full max-sm:[&>*]:flex-1">
           {showUsage && <UsageMeter {...usage} />}
-          <Button variant="ghost" aria-pressed={!!chatChannel} title="Chat" className="aria-pressed:bg-accent"
-            onClick={() => room.chat.show(chatChannel ? null : (localStorage.getItem("chatLast") as ChatChannel | null) ?? TEXT_CHANNEL)}>
+          <Button variant="ghost" aria-pressed={chatShown} title="Chat" className="aria-pressed:bg-accent" onClick={toggleChat}>
             <MessageSquareIcon /><span class="max-xl:sr-only">Chat</span><Unread count={room.chat.totalUnread.value} />
           </Button>
           <Button variant="ghost" disabled={status !== "open"} title="Mandar um aviso" onClick={() => setAnnouncing(true)}><MegaphoneIcon /><span class="max-xl:sr-only">Aviso</span></Button>
-          <Button variant="ghost" title="Copiar link" onClick={copy}><LinkIcon /><span class="max-xl:sr-only">Copiar link</span></Button>
+          <Button variant="ghost" title="Membros" className="lg:hidden" onClick={() => setMembers(true)}>
+            <UsersRoundIcon /><span class="max-xl:sr-only">Membros</span>
+          </Button>
           <Button variant="ghost" aria-pressed={stats} title="Estatísticas" onClick={() => setStats(!stats)} className="aria-pressed:bg-accent">
             <ActivityIcon /><span class="max-xl:sr-only">Estatísticas</span>
           </Button>
@@ -175,8 +209,18 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
       {Dialog && <Dialog room={room} open={dialog} onOpenChange={setDialog} />}
       <BannerDialog room={room} open={announcing} onOpenChange={setAnnouncing} />
       <AccountsDialog room={room} open={accounts} onOpenChange={setAccounts} />
+      <MembersDialog room={room} open={members} onOpenChange={setMembers} />
     </div>
     </div>
+  );
+}
+
+function CenterTab({ selected, onSelect, children }: { selected: boolean; onSelect(): void; children: preact.ComponentChildren }) {
+  return (
+    <button type="button" role="tab" aria-selected={selected} onClick={onSelect}
+      class="-mb-px flex items-center gap-1.5 rounded-t-md border border-transparent px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground aria-selected:border-border aria-selected:border-b-card aria-selected:bg-background aria-selected:text-foreground [&>svg]:size-4">
+      {children}
+    </button>
   );
 }
 

@@ -27,7 +27,7 @@ try {
   await page.getByLabel("Senha", { exact: true }).fill("senha-de-ana");
   await page.getByLabel("Código de convite").fill("3bmp");
   await page.locator("form").getByRole("button", { name: "Criar conta e entrar" }).click();
-  await page.getByRole("list", { name: /na sala/i }).getByText("Ana (você)").waitFor();
+  await page.getByRole("complementary", { name: "Membros" }).getByText("Ana (você)").waitFor();
   assert.equal(await page.evaluate(() => (window as any).desktop?.version), "1.0.1");
   assert.equal(await page.getByText("Baixar o app para Windows").count(), 0, "dentro do app não oferece baixar");
   console.log("  ok  o app abre o site, entra e expõe a ponte");

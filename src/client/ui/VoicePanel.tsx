@@ -3,7 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Avatar, TagDots, UserCard, VoiceSettings } from "./People";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { TEXT_CHANNEL, VOICE_CHANNELS, type Account, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
+import { TEXT_CHANNEL, VOICE_CHANNELS, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
 import { roleColor } from "../../shared/powers";
 import type { RoomClient } from "../room";
 
@@ -40,8 +40,6 @@ export function VoicePanel({ room }: { room: RoomClient }) {
             me={me} speaking={speaking} room={room} />
         ))}
       </ul>
-      <Lobby room={room} people={peers.filter((p) => !p.voice)} me={me} />
-      <Offline room={room} accounts={room.accounts.value.filter((a) => !peers.some((p) => p.id === a.id))} />
       </div>
 
       {voice.idleWarning.value && (
@@ -132,48 +130,8 @@ export function Unread({ count }: { count: number }) {
   );
 }
 
-/** Quem está na sala sem estar em nenhum canal de voz. */
-function Lobby({ room, people, me }: { room: RoomClient; people: Peer[]; me: string }) {
-  if (!people.length) return null;
-  return (
-    <>
-      <h2 class="px-3 pt-2 pb-1 text-sm font-medium text-muted-foreground">Na sala</h2>
-      <ul class="grid gap-0.5 px-2 pb-2" aria-label="Na sala">
-        {people.map((p) => <Member key={p.id} peer={p} self={p.id === me} talking={false} room={room} />)}
-      </ul>
-    </>
-  );
-}
-
-/** Contas sem ninguém conectado agora, numa lista recolhida. */
-function Offline({ room, accounts }: { room: RoomClient; accounts: Account[] }) {
-  if (!accounts.length) return null;
-  return (
-    <details class="group px-2 pb-2">
-      <summary class="cursor-pointer list-none rounded-md px-1 pt-2 pb-1 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-        <span aria-hidden class="mr-1 inline-block transition-transform group-open:rotate-90">›</span>
-        Fora da sala <span class="tabular-nums">({accounts.length})</span>
-      </summary>
-      <ul class="grid gap-0.5" aria-label="Fora da sala">
-        {accounts.map((a) => (
-          <li key={a.id} class="flex">
-            <UserCard room={room} account={a.id}>
-              <button type="button" title={`Perfil de ${a.nick}`}
-                class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-sm opacity-60 hover:bg-accent hover:opacity-100">
-                <Avatar room={room} nick={a.nick} avatar={a.avatar} className="size-6 grayscale" />
-                <span class="truncate" style={nameStyle(room, a.id)}>{a.nick}</span>
-                <TagDots room={room} account={a.id} />
-              </button>
-            </UserCard>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
-}
-
 /** O nome na lista ganha a cor do cargo mais alto da pessoa. */
-const nameStyle = (room: RoomClient, account: string) => {
+export const nameStyle = (room: RoomClient, account: string) => {
   const color = roleColor(room.tags.value.tags, room.tags.value.assigned, account);
   return color ? { color } : undefined;
 };
@@ -204,7 +162,7 @@ function Member({ peer, self, talking, room }: { peer: Peer; self: boolean; talk
 }
 
 /** Ícone de tela de quem está transmitindo: clique para abrir (ou fechar) a tela da pessoa. */
-function ScreenButton({ room, peer, self }: { room: RoomClient; peer: Peer; self: boolean }) {
+export function ScreenButton({ room, peer, self }: { room: RoomClient; peer: Peer; self: boolean }) {
   const watching = room.watchers.value.has(peer.id);
   const label = self ? "Você está compartilhando a tela" : watching ? `Fechar a tela de ${peer.nick}` : `Assistir a tela de ${peer.nick}`;
   return (

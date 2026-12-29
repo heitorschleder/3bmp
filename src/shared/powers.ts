@@ -56,7 +56,12 @@ export function may(actor: Actor, power: number, target?: { admin: boolean }) {
   return !target?.admin;
 }
 
-/** Cor do cargo mais alto (o criado primeiro) da conta, para o nome na lista. */
+/** Cargo mais alto (o criado primeiro) da conta: agrupa a lista de membros e dá a cor do nome. */
+export function topRole(tags: Tag[], assigned: Record<string, number[]>, account: string): Tag | null {
+  return tagsOf(tags, assigned, account).sort((a, b) => a.id - b.id).find((t) => t.perms > 0) ?? null;
+}
+
+/** Cor do cargo mais alto da conta, para o nome na lista. */
 export function roleColor(tags: Tag[], assigned: Record<string, number[]>, account: string) {
-  return tagsOf(tags, assigned, account).sort((a, b) => a.id - b.id).find((t) => t.perms > 0)?.color ?? null;
+  return topRole(tags, assigned, account)?.color ?? null;
 }

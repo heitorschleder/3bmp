@@ -87,7 +87,7 @@ function canSetTag(room: RoomClient, account: string, tag: Tag) {
  * troca apelido, foto e senha.
  */
 export function UserCard({ room, account: id, children, side = "right" }: {
-  room: RoomClient; account: string; children: preact.ComponentChildren; side?: "right" | "top" | "bottom";
+  room: RoomClient; account: string; children: preact.ComponentChildren; side?: "right" | "left" | "top" | "bottom";
 }) {
   const account = room.accountOf(id);
   if (!account) return <>{children}</>;

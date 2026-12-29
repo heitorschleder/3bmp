@@ -46,7 +46,7 @@ export function ChatPanel({ room, channel }: { room: RoomClient; channel: ChatCh
 
   return (
     <section aria-label={channelLabel(channel)}
-      class="relative flex min-h-0 flex-col bg-card max-md:fixed max-md:inset-0 max-md:z-40 md:border-l"
+      class="relative flex min-h-0 flex-1 flex-col bg-card max-md:fixed max-md:inset-0 max-md:z-40"
       onDragOver={(e) => {
         if (!e.dataTransfer?.types.includes("Files")) return;
         e.preventDefault();

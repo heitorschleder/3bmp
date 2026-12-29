@@ -78,8 +78,10 @@ async function open(nick: string, url = base): Promise<Page> {
   return page;
 }
 
-const inRoom = (page: Page, nick: string) =>
-  page.getByRole("list", { name: /na sala/i }).getByRole("listitem").filter({ hasText: `${nick} (você)` }).waitFor();
+/** A lista de membros à direita; `online` são as linhas de quem está conectado. */
+const members = (page: Page) => page.getByRole("complementary", { name: "Membros" });
+const online = (page: Page) => members(page).locator('li[data-status="online"]');
+const inRoom = (page: Page, nick: string) => online(page).filter({ hasText: `${nick} (você)` }).waitFor();
 
 /** Cria a conta com o código de convite e entra na sala. A primeira tenta antes um código errado. */
 async function person(nick: string, url = base, wrongFirst = false): Promise<Page> {
@@ -161,7 +163,7 @@ try {
   if (shots) await ana.screenshot({ path: `${shots}/2-vazia.png` });
   const beto = await person("Beto");
   const caio = await person("Caio");
-  await until("três pessoas na sala", () => ana.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 3);
+  await until("três pessoas na sala", () => online(ana).count(), (n) => n === 3);
   const chimes = (page: Page) => page.evaluate(() => (window as any).chimes as string[]);
   await until("Ana ouve o som de entrada de Beto e Caio", () => chimes(ana), (c) => c.length === 2 && c.every((k) => k === "join"));
   assert.deepEqual(await chimes(caio), [], "quem acabou de entrar não ouve som");
@@ -195,9 +197,22 @@ try {
   await until("com espectador, volta à qualidade cheia", () => sent(ana), (s) => s[0]!.fps >= 10 && s[0]!.width > 600);
   await ana.getByText("Assistindo agora: Beto").waitFor();
   // Caio abre pelo ícone de tela ao lado do nome de Ana, na lista da sala.
-  await caio.getByRole("button", { name: "Assistir a tela de Ana" }).click();
-  await caio.getByRole("button", { name: "Fechar a tela de Ana" }).waitFor();
+  await members(caio).getByRole("button", { name: "Assistir a tela de Ana" }).click();
+  await members(caio).getByRole("button", { name: "Fechar a tela de Ana" }).waitFor();
   console.log("  ok  ícone de tela na lista abre a tela de Ana");
+  // O centro mostra uma coisa por vez: abrir o chat troca as telas por ele, e a aba Telas volta.
+  await caio.getByRole("complementary", { name: "Canais" }).getByRole("button", { name: /^bate-papo/ }).click();
+  await caio.getByLabel("Mensagem para bate-papo").waitFor();
+  assert.equal(await caio.locator("main").isVisible(), false, "com o chat no centro, as telas ficam escondidas");
+  await caio.getByRole("tab", { name: /Telas/ }).click();
+  await caio.locator("main").waitFor();
+  assert.equal(await caio.getByLabel("Mensagem para bate-papo").count(), 0);
+  await caio.getByRole("tab", { name: /bate-papo/ }).click();
+  await caio.getByRole("button", { name: "Fechar o chat" }).click();
+  await caio.locator("main").waitFor();
+  assert.equal(await caio.getByRole("tab").count(), 0, "sem chat aberto, sem abas");
+  assert.equal(await caio.getByRole("button", { name: "Copiar link" }).count(), 0, "sem Copiar link no rodapé");
+  console.log("  ok  centro alterna entre telas e chat");
   await playing("Caio", caio, 600);
   if (shots) {
     await beto.getByRole("button", { name: "Estatísticas" }).click();
@@ -218,7 +233,7 @@ try {
   await ana.getByText("Você está compartilhando").waitFor();
   await until("Caio reabre sozinho", () => connections(caio), (n) => n >= 2);
   await playing("Caio após Ana cair", caio, 600);
-  await until("ninguém duplicado", () => ana.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 3);
+  await until("ninguém duplicado", () => online(ana).count(), (n) => n === 3);
 
   console.log("Encerramento");
   await beto.getByRole("button", { name: "Fechar", exact: true }).click();
@@ -457,10 +472,10 @@ try {
   ]);
   assert.deepEqual(outsider.map((r) => r.status), [401, 401], "sem login não se envia nem se vê arquivo");
   console.log("  ok  sem login, arquivos são recusados (envio e leitura)");
-  await until("Ana saiu da lista de Duda", () => ana.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 3);
+  await until("Ana saiu da lista de Duda", () => online(ana).count(), (n) => n === 3);
 
   console.log("Perfis, tags e aviso");
-  const footer = (page: Page, nick: string) => page.getByRole("list", { name: /na sala/i }).getByRole("button", { name: new RegExp(`^${nick}`) });
+  const footer = (page: Page, nick: string) => members(page).getByRole("button", { name: new RegExp(`^${nick}`) });
   await footer(ana, "Ana").click();
   const face = await ana.evaluate(async () => {
     const c = new OffscreenCanvas(600, 400);
@@ -498,7 +513,7 @@ try {
   await caioCard.getByRole("menuitemcheckbox", { name: /Sniper/ }).click();
   await caioCard.getByRole("button", { name: "Tirar a tag Sniper" }).waitFor();
   await caio.keyboard.press("Escape");
-  await until("Ana vê a tag em Caio, na lista", () => ana.getByRole("list", { name: /na sala/i }).getByTitle("Sniper").count(), (n) => n === 2);
+  await until("Ana vê a tag em Caio, na lista", () => members(ana).getByTitle("Sniper").count(), (n) => n === 2);
   if (shots) await beto.screenshot({ path: `${shots}/12-perfis.png` });
 
   const announce = async (page: Page, text: string) => {
@@ -633,13 +648,13 @@ try {
   await caio.getByText("Você foi tirado da sala").waitFor();
   await caio.getByRole("tab", { name: "Entrar" }).waitFor();
   if (shots) await caio.screenshot({ path: `${shots}/17-tirado.png` });
-  await until("Caio some da sala e vai para Fora da sala", () => beto.locator('[aria-label="Fora da sala"]').getByText("Caio").count(), (n) => n === 1);
+  await until("Caio some da sala e vai para Fora da sala", () => members(beto).locator('li[data-status="offline"]').getByText("Caio").count(), (n) => n === 1);
   console.log("  ok  Admin tira Caio da sala e a sessão dele acaba");
 
   console.log("Saída");
   await ana.getByRole("button", { name: "Sair", exact: true }).click();
   await ana.getByRole("tab", { name: "Entrar" }).waitFor();
-  await until("Ana saiu da lista", () => beto.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 1);
+  await until("Ana saiu da lista", () => online(beto).count(), (n) => n === 1);
   await until("Beto ouve o som de saída", () => chimes(beto), (c) => c.at(-1) === "leave");
 
   console.log("Proteções");
