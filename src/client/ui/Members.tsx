@@ -1,4 +1,3 @@
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Avatar, TagDots, UserCard } from "./People";
 import { ScreenButton, nameStyle } from "./VoicePanel";
 import { topRole } from "../../shared/powers";
@@ -13,7 +12,7 @@ const byNick = (a: Row, b: Row) => a.account.nick.localeCompare(b.account.nick, 
  * Todas as contas do grupo, como a lista de membros do Discord: quem está
  * conectado aparece no grupo do cargo mais alto (ou em Online), e o resto em Offline.
  */
-export function MemberList({ room }: { room: RoomClient }) {
+export function MemberList({ room, side = "left" }: { room: RoomClient; side?: "left" | "right" }) {
   const peers = room.peers.value;
   const { tags, assigned } = room.tags.value;
   const rows: Row[] = room.accounts.value.map((account) => ({ account, peer: peers.find((p) => p.id === account.id) ?? null }));
@@ -41,18 +40,18 @@ export function MemberList({ room }: { room: RoomClient }) {
             {g.name} — <span class="tabular-nums">{g.rows.length}</span>
           </h3>
         </li>,
-        ...g.rows.sort(byNick).map((r) => <Member key={r.account.id} room={room} {...r} />),
+        ...g.rows.sort(byNick).map((r) => <Member key={r.account.id} room={room} side={side} {...r} />),
       ])}
     </ul>
   );
 }
 
-function Member({ room, account, peer }: Row & { room: RoomClient }) {
+function Member({ room, account, peer, side }: Row & { room: RoomClient; side: "left" | "right" }) {
   const self = account.id === room.me.value;
   const where = !peer ? null : peer.share ? "Compartilhando a tela" : peer.voice ? `Em ${peer.voice.channel}` : "Na sala";
   return (
     <li class="flex items-center gap-0.5" data-status={peer ? "online" : "offline"}>
-      <UserCard room={room} account={account.id} side="left">
+      <UserCard room={room} account={account.id} side={side}>
         <button type="button" title={self ? "Seu perfil" : `Perfil de ${account.nick}`}
           class={`flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-1 text-left hover:bg-accent ${peer ? "" : "opacity-50 hover:opacity-100"}`}>
           <span class="relative shrink-0">
@@ -71,20 +70,5 @@ function Member({ room, account, peer }: Row & { room: RoomClient }) {
       </UserCard>
       {peer?.share && <ScreenButton room={room} peer={peer} self={self} />}
     </li>
-  );
-}
-
-/** Em telas estreitas a lista não cabe ao lado: abre por um botão do rodapé. */
-export function MembersDialog({ room, open, onOpenChange }: { room: RoomClient; open: boolean; onOpenChange(open: boolean): void }) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Membros</DialogTitle>
-          <DialogDescription>Quem está conectado e quem não está.</DialogDescription>
-        </DialogHeader>
-        <MemberList room={room} />
-      </DialogContent>
-    </Dialog>
   );
 }

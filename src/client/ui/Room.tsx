@@ -1,4 +1,4 @@
-import { ActivityIcon, HashIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, LogOutIcon, MonitorIcon, MonitorUpIcon, MonitorXIcon, UsersIcon, UsersRoundIcon } from "lucide-react";
+import { ActivityIcon, HashIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, LogOutIcon, MonitorIcon, MonitorUpIcon, MonitorXIcon, UsersIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,11 +11,12 @@ import { CrestLayout } from "./App";
 import { ClosedTile, OwnTile, WatchTile } from "./Tile";
 import { Banner, BannerDialog } from "./Banner";
 import { ChatPanel, channelLabel } from "./ChatPanel";
-import { MemberList, MembersDialog } from "./Members";
+import { MemberList } from "./Members";
 import { Unread, VoicePanel } from "./VoicePanel";
 
 const canShare = !!navigator.mediaDevices?.getDisplayMedia;
-const COLUMNS: Record<number, string> = { 1: "grid-cols-1", 2: "sm:grid-cols-2", 3: "sm:grid-cols-2", 4: "sm:grid-cols-2" };
+// Em tela de pé (monitor girado), até três telas ficam uma embaixo da outra para aproveitar a altura.
+const COLUMNS: Record<number, string> = { 1: "grid-cols-1", 2: "landscape:sm:grid-cols-2", 3: "landscape:sm:grid-cols-2", 4: "sm:grid-cols-2" };
 
 type ShareDialogType = typeof import("./ShareDialog").ShareDialog;
 let shareDialog: Promise<ShareDialogType> | null = null;
@@ -49,7 +50,6 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
   const usage = room.usage.value;
   const showUsage = usage && (stats || usage.used >= usage.limit * 0.8);
   const chatChannel = room.chat.open.value;
-  const [members, setMembers] = useState(false);
   // O centro mostra uma coisa por vez: as telas ou o chat aberto.
   const [view, setView] = useState<"screens" | "chat">("screens");
   useLayoutEffect(() => setView(chatChannel ? "chat" : "screens"), [chatChannel]);
@@ -138,7 +138,7 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
   return (
     <div class="flex h-dvh flex-col">
     <Banner room={room} />
-    <div class="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[15rem_minmax(0,1fr)_16rem]">
+    <div class="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto] lg:landscape:grid-cols-[15rem_minmax(0,1fr)_16rem]">
       <div class="grid min-h-0 max-md:max-h-[42dvh]">
         <VoicePanel room={room} />
       </div>
@@ -177,7 +177,7 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
       </main>
       {chatShown && <ChatPanel room={room} channel={chatChannel} />}
       </div>
-      <aside aria-label="Membros" class="min-h-0 overflow-y-auto border-l bg-card max-lg:hidden">
+      <aside aria-label="Membros" class="hidden min-h-0 overflow-y-auto border-l bg-card lg:landscape:block">
         <MemberList room={room} />
       </aside>
 
@@ -189,9 +189,6 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
             <MessageSquareIcon /><span class="max-xl:sr-only">Chat</span><Unread count={room.chat.totalUnread.value} />
           </Button>
           <Button variant="ghost" disabled={status !== "open"} title="Mandar um aviso" onClick={() => setAnnouncing(true)}><MegaphoneIcon /><span class="max-xl:sr-only">Aviso</span></Button>
-          <Button variant="ghost" title="Membros" className="lg:hidden" onClick={() => setMembers(true)}>
-            <UsersRoundIcon /><span class="max-xl:sr-only">Membros</span>
-          </Button>
           <Button variant="ghost" aria-pressed={stats} title="Estatísticas" onClick={() => setStats(!stats)} className="aria-pressed:bg-accent">
             <ActivityIcon /><span class="max-xl:sr-only">Estatísticas</span>
           </Button>
@@ -209,7 +206,6 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
       {Dialog && <Dialog room={room} open={dialog} onOpenChange={setDialog} />}
       <BannerDialog room={room} open={announcing} onOpenChange={setAnnouncing} />
       <AccountsDialog room={room} open={accounts} onOpenChange={setAccounts} />
-      <MembersDialog room={room} open={members} onOpenChange={setMembers} />
     </div>
     </div>
   );

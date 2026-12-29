@@ -14,3 +14,8 @@ Pedido: tirar "Copiar link" do rodapé; lista de todas as contas à direita com 
 
 - A lista é um `<ul>` só com os títulos dos grupos no meio: quem muda de grupo continua sendo a mesma linha e o cartão aberto não fecha.
 - Offline não tem linha de status embaixo do nome (o título do grupo já diz).
+
+## Telas de pé (monitor girado, 1080×1920)
+
+- A coluna da direita só existe com tela deitada e larga (`lg:landscape`). Em tela de pé ou estreita, a lista de membros fica na coluna da esquerda, embaixo dos canais. Some o botão "Membros" do rodapé.
+- Em tela de pé, até três telas compartilhadas ficam uma embaixo da outra; com quatro ou mais, duas por linha.
