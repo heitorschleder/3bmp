@@ -92,7 +92,9 @@ Toda sala tem o canal de texto `bate-papo` e um chat para cada canal de voz. Dá
 
 Links do Klipy (`https://klipy.com/gifs/...`) viram o GIF, pela API oficial do Klipy: crie uma chave gratuita no painel de parceiros do Klipy e guarde com `wrangler secret put KLIPY_API_KEY`. Sem a chave, o link fica como link. O seletor de emojis (reações e o botão de emoji da mensagem) tem todos os emojis até a versão 15, com busca em português, recentes e categorias; a lista vem do `emojibase-data` e é gerada por `node scripts/emojis.ts`.
 
-Para conversar em particular, abra o cartão da pessoa e clique em **Mandar mensagem**. A conversa aparece em "Mensagens privadas", no alto da lista de canais, e só as duas pessoas recebem as mensagens: os poderes de editar e apagar mensagens dos outros não valem lá. Quem recebe ouve o som de marcação e vê um aviso, a menos que já esteja com a conversa aberta.
+Para conversar em particular, abra o cartão da pessoa e clique em **Mandar mensagem**. A conversa aparece em "Mensagens privadas", no alto da lista de canais, e só as duas pessoas recebem as mensagens: os poderes de editar e apagar mensagens dos outros não valem lá. Quem recebe ouve o som de marcação e vê um aviso, a menos que já esteja com a conversa aberta. O X ao lado de uma conversa a fecha só para você, sem apagar nada; ela volta quando chega mensagem nova, pelo cartão da pessoa ou pela busca.
+
+**Buscar mensagens**, no alto da lista de canais, procura em todos os canais e nas suas conversas privadas (inclusive as fechadas), sem ligar para acento nem maiúscula. Clicar num resultado abre o canal com a mensagem destacada, carregando o histórico até ela se for antiga.
 
 Para marcar alguém, escreva `@` e o login (`@heitorschleder`): a lista que abre completa pelo login ou pelo apelido (setas e Enter ou Tab). A mensagem guarda o login e mostra o apelido atual. Quem é marcado ouve um som próprio, vê um aviso com **Ver** e a mensagem destacada, e com a janela fora de foco recebe uma notificação do sistema (o navegador pede a permissão depois da primeira mensagem que a pessoa envia).
 

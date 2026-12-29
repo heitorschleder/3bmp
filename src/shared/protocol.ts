@@ -205,6 +205,8 @@ export interface Requests {
   silence: { in: { account: string; on: boolean }; out: {} };
   resetPassword: { in: { account: string }; out: { password: string } };
   removeAccount: { in: { account: string }; out: {} };
+  /** Busca no texto das mensagens que a pessoa pode ver (canais e as próprias conversas privadas), da mais nova para a mais antiga. */
+  search: { in: { q: string }; out: { messages: ChatMessage[] } };
   /** Mensagens mais antigas que `before`, da mais antiga para a mais nova. */
   history: { in: { channel: ChatChannel; before: number }; out: { messages: ChatMessage[]; more: boolean } };
   /** Bytes de vídeo recebidos desde o último relatório; devolve o total do mês. */

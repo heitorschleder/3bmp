@@ -1,6 +1,7 @@
-import { GavelIcon, HashIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, MonitorIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
+import { GavelIcon, HashIcon, XIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, MonitorIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
 import { Avatar, TagDots, UserCard, VoiceSettings, targetOf } from "./People";
+import { SearchButton } from "./Search";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { JAIL, TEXT_CHANNEL, VOICE_CHANNELS, dmOther, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
@@ -22,6 +23,7 @@ export function VoicePanel({ room }: { room: RoomClient }) {
   return (
     <aside class="flex min-h-0 flex-col border-b bg-card md:border-r md:border-b-0" aria-label="Canais">
       <div class="min-h-0 flex-1 overflow-y-auto">
+      <SearchButton room={room} />
       <h2 class="px-3 pt-3 pb-1 text-sm font-medium text-muted-foreground">Canais de texto</h2>
       <ul class="px-2 pb-1">
         <li class="grid">
@@ -224,16 +226,21 @@ function DirectMessages({ room }: { room: RoomClient }) {
           const nick = account?.nick ?? "Conta removida";
           const open = room.chat.open.value === c;
           return (
-            <li key={c} class="grid">
+            <li key={c} class="group/dm relative grid">
               <button type="button" aria-current={open ? "true" : undefined} title={`Conversa com ${nick}`}
                 onClick={() => room.chat.show(open ? null : c)}
-                class="flex items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent aria-[current]:bg-accent aria-[current]:font-medium">
+                class="flex items-center gap-2 rounded-md py-1 pr-8 pl-2 text-left text-sm hover:bg-accent aria-[current]:bg-accent aria-[current]:font-medium">
                 <span class="relative shrink-0">
                   <Avatar room={room} nick={nick} avatar={account?.avatar ?? null} className={`size-6 ${online.has(other) ? "" : "grayscale"}`} />
                   {online.has(other) && <span aria-hidden class="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-card" />}
                 </span>
                 <span class="truncate" style={nameStyle(room, other)}>{nick}</span>
                 <Unread count={room.chat.unread.value[c]} />
+              </button>
+              <button type="button" aria-label={`Fechar a conversa com ${nick}`} title="Fechar a conversa (as mensagens ficam)"
+                onClick={() => room.chat.close(c)}
+                class="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded text-muted-foreground opacity-0 group-hover/dm:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
+                <XIcon className="size-3.5" aria-hidden />
               </button>
             </li>
           );

@@ -17,6 +17,15 @@ export interface Attachment {
   preview: string;
 }
 
+function loadClosed(): Partial<Record<DmChannel, number>> {
+  try {
+    const saved = JSON.parse(localStorage.getItem("dmClosed") ?? "{}");
+    return Object.fromEntries(Object.entries(saved).filter(([c, id]) => isDm(c) && typeof id === "number")) as Partial<Record<DmChannel, number>>;
+  } catch {
+    return {};
+  }
+}
+
 /** Lado maior de uma foto depois de reduzida. */
 const MAX_SIDE = 2560;
 /** Fotos maiores que isso são recomprimidas mesmo sem passar do tamanho. */
@@ -46,10 +55,17 @@ export class ChatClient {
   });
   /** Conversa privada aberta agora sem nenhuma mensagem ainda, para aparecer na lista. */
   private readonly started = signal<DmChannel | null>(null);
+  /** Conversas privadas fechadas, com a última mensagem que havia ao fechar: mensagem nova reabre. Fica no navegador. */
+  readonly closed = signal<Partial<Record<DmChannel, number>>>(loadClosed());
+  /** Mensagem a destacar e mostrar no painel (vinda da busca). */
+  readonly focus = signal<number | null>(null);
   /** Conversas privadas, a mais recente primeiro. */
   readonly dms = computed(() => {
     const all = this.messages.value;
-    const list = channels(all).filter(isDm).filter((c) => all[c]?.length);
+    const closed = this.closed.value;
+    const open = this.open.value;
+    const list = channels(all).filter(isDm)
+      .filter((c) => all[c]?.length && (c === open || (all[c]!.at(-1)!.id > (closed[c] ?? 0))));
     const started = this.started.value;
     if (started && !list.includes(started)) list.push(started);
     const last = (c: DmChannel) => all[c]?.at(-1)?.id ?? Number.MAX_SAFE_INTEGER;
@@ -127,7 +143,13 @@ export class ChatClient {
 
   show(channel: ChatChannel | null) {
     this.open.value = channel;
-    if (channel && isDm(channel)) this.started.value = channel;
+    if (channel && isDm(channel)) {
+      this.started.value = channel;
+      if (this.closed.value[channel] !== undefined) {
+        const { [channel]: _, ...rest } = this.closed.value;
+        this.saveClosed(rest);
+      }
+    }
     if (channel) {
       localStorage.setItem("chatOpen", channel);
       if (!isDm(channel)) localStorage.setItem("chatLast", channel);
@@ -135,6 +157,32 @@ export class ChatClient {
     } else {
       localStorage.removeItem("chatOpen");
     }
+  }
+
+  /** Tira a conversa privada da lista, sem apagar nada; volta com mensagem nova, pela busca ou pelo cartão da pessoa. */
+  close(channel: DmChannel) {
+    this.saveClosed({ ...this.closed.value, [channel]: this.messages.value[channel]?.at(-1)?.id ?? 0 });
+    if (this.started.value === channel) this.started.value = null;
+    if (this.open.value === channel) this.show(null);
+    this.markRead(channel);
+  }
+
+  private saveClosed(next: Partial<Record<DmChannel, number>>) {
+    this.closed.value = next;
+    localStorage.setItem("dmClosed", JSON.stringify(next));
+  }
+
+  search(q: string) {
+    return this.deps.request("search", { q });
+  }
+
+  /** Abre o canal da mensagem, carrega o histórico até ela (se for antiga) e a destaca. */
+  async reveal(m: ChatMessage) {
+    this.show(m.channel);
+    for (let i = 0; i < 40 && !this.messages.value[m.channel]?.some((x) => x.id === m.id) && this.more.value.has(m.channel); i++) {
+      await this.older(m.channel);
+    }
+    this.focus.value = m.id;
   }
 
   markRead(channel: ChatChannel) {

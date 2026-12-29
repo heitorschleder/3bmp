@@ -489,6 +489,25 @@ try {
   await beto.getByLabel("Mensagem para conversa com Ana").fill("fechado");
   await beto.getByLabel("Mensagem para conversa com Ana").press("Enter");
   await said(ana).filter({ hasText: "fechado" }).waitFor();
+  // Ana fecha a conversa: some da lista dela (não da de Beto) e volta pela busca, com a mensagem destacada.
+  await ana.getByRole("button", { name: "Fechar a conversa com Beto" }).click();
+  await ana.getByRole("list", { name: "Mensagens privadas" }).waitFor({ state: "detached" });
+  await betoDms.getByRole("button", { name: /^Ana/ }).waitFor();
+  await ana.getByRole("button", { name: "Buscar mensagens" }).click();
+  await ana.getByLabel("Buscar nas mensagens").fill("amanhã 20h");
+  const hit = ana.getByRole("list", { name: "Resultados" }).getByRole("button");
+  await hit.filter({ hasText: "em conversa com Beto" }).waitFor();
+  assert.equal(await hit.count(), 1, "acha só a mensagem certa");
+  if (shots) await ana.screenshot({ path: `${shots}/9c-busca.png` });
+  await hit.click();
+  await said(ana).filter({ hasText: "só pra você: amanhã às 20h" }).and(ana.locator('[aria-current="true"]')).waitFor();
+  await ana.getByRole("list", { name: "Mensagens privadas" }).getByRole("button", { name: /^Beto/ }).waitFor();
+  // Caio não acha a conversa dos dois.
+  await caio.getByRole("button", { name: "Buscar mensagens" }).click();
+  await caio.getByLabel("Buscar nas mensagens").fill("amanhã 20h");
+  await caio.getByText("Nenhuma mensagem com").waitFor();
+  await caio.keyboard.press("Escape");
+  console.log("  ok  fechar a conversa privada e achar a mensagem pela busca; quem não é da conversa não acha");
   if (shots) await beto.screenshot({ path: `${shots}/9b-privada.png` });
   await beto.getByRole("button", { name: /^bate-papo/ }).click();
   await ana.getByRole("button", { name: "Fechar o chat" }).click();

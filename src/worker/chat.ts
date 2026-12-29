@@ -74,6 +74,28 @@ export class Chat {
     return this.select(`WHERE m.id = ?`, id)[0]!;
   }
 
+  /**
+   * Mensagens com todas essas palavras, sem ligar para acento nem maiúscula ("amanha" acha "Amanhã"), nos canais
+   * abertos e nas conversas privadas de `me`, da mais nova para a mais antiga. O grupo é pequeno: percorre o texto aqui.
+   */
+  search(q: string, me: string, limit = 50) {
+    const words = plain(q).split(/\s+/).filter(Boolean).slice(0, 5);
+    if (!words.length) return [];
+    const ids: number[] = [];
+    const rows = this.sql.exec<{ id: number; text: string }>(
+      `SELECT id, text FROM messages WHERE channel IN (${CHAT_CHANNELS.map(() => "?").join(",")}) OR channel LIKE ? OR channel LIKE ? ORDER BY id DESC`,
+      ...CHAT_CHANNELS, `dm:${me}:%`, `dm:%:${me}`,
+    );
+    for (const { id, text } of rows) {
+      const t = plain(text);
+      if (words.every((w) => t.includes(w))) ids.push(id);
+      if (ids.length >= limit) break;
+    }
+    if (!ids.length) return [];
+    return this.select(`WHERE m.id IN (${ids.map(() => "?").join(",")}) ORDER BY m.id DESC`, ...ids)
+      .filter((m) => !isDm(m.channel) || m.channel.split(":").includes(me));
+  }
+
   /** Canal da mensagem, ou null se ela não existe mais. */
   channelOf(id: number): ChatChannel | null {
     return (this.sql.exec<{ channel: string }>(`SELECT channel FROM messages WHERE id = ?`, id).toArray()[0]?.channel as ChatChannel) ?? null;
@@ -191,6 +213,9 @@ export class Chat {
     }));
   }
 }
+
+/** Minúsculas e sem acento, para a busca. */
+const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
 /** Se o comando mudou alguma linha. O cursor precisa ser lido até o fim para a contagem valer. */
 function changed(cursor: SqlStorageCursor<Record<string, SqlStorageValue>>) {

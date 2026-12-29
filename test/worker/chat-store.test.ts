@@ -43,3 +43,23 @@ it("conversa privada só vem para as duas contas", () => {
   expect(c.recent(caio).messages.map((m) => m.text)).toEqual(["oi"]);
   expect(c.channelOf(1)).toBe("dm:aaaaaaaaaaaa:bbbbbbbbbbbb");
 });
+
+it("busca nos canais e só nas conversas privadas da própria pessoa", () => {
+  const c = new Chat(memorySql());
+  const [ana, beto, caio] = ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc"];
+  c.add("bate-papo", caio, "Caio", null, "Bora jogar CS hoje?", null);
+  c.add(dmChannel(ana, beto), ana, "Ana", null, "o CS de hoje é às 20h", null);
+  c.add("Partida", beto, "Beto", null, "100% pronto", null);
+  expect(c.search("cs HOJE", beto).map((m) => m.text)).toEqual(["o CS de hoje é às 20h", "Bora jogar CS hoje?"]);
+  expect(c.search("cs hoje", caio).map((m) => m.text)).toEqual(["Bora jogar CS hoje?"]);
+  expect(c.search("0%", caio).map((m) => m.text)).toEqual(["100% pronto"]);
+  expect(c.search("%", caio).map((m) => m.text)).toEqual(["100% pronto"]);
+  expect(c.search("_", caio)).toEqual([]);
+});
+
+it("busca sem ligar para acento nem maiúscula", () => {
+  const c = new Chat(memorySql());
+  c.add("bate-papo", "aaaaaaaaaaaa", "Ana", null, "AMANHÃ tem Partida às 20h", null);
+  expect(c.search("amanha partida", "bbbbbbbbbbbb").map((m) => m.text)).toEqual(["AMANHÃ tem Partida às 20h"]);
+  expect(c.search("Às", "bbbbbbbbbbbb")).toHaveLength(1);
+});

@@ -34,6 +34,17 @@ export function ChatPanel({ room, channel }: { room: RoomClient; channel: ChatCh
   useEffect(() => {
     stick.current = true;
   }, [channel]);
+  // Mensagem vinda da busca: rola até ela e pisca o destaque.
+  const focus = chat.focus.value;
+  useLayoutEffect(() => {
+    if (focus === null) return;
+    const el = list.current?.querySelector<HTMLElement>(`[data-message="${focus}"]`);
+    if (!el) return;
+    stick.current = false;
+    el.scrollIntoView({ block: "center" });
+    const t = setTimeout(() => (chat.focus.value = null), 2500);
+    return () => clearTimeout(t);
+  }, [focus, messages.length, channel]);
 
   const loadOlder = async () => {
     const el = list.current!;
@@ -133,7 +144,8 @@ function Message({ message: m, grouped, mine, room }: { message: ChatMessage; gr
     }
   };
   return (
-    <article class={`group relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 border-l-2 px-3 hover:bg-accent/40 ${grouped ? "py-0.5" : "pt-2 pb-0.5"} ${forMe ? "border-amber-400 bg-amber-400/10" : "border-transparent"}`}
+    <article data-message={m.id} aria-current={chat.focus.value === m.id ? "true" : undefined}
+      class={`group relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 border-l-2 px-3 transition-colors duration-700 hover:bg-accent/40 aria-[current]:bg-primary/20 ${grouped ? "py-0.5" : "pt-2 pb-0.5"} ${forMe ? "border-amber-400 bg-amber-400/10" : "border-transparent"}`}
       aria-label={`${nick}, ${time}`}>
       {grouped ? <span /> : <Avatar room={room} nick={nick} avatar={avatar} className="mt-0.5 size-8" />}
       <div class="min-w-0">

@@ -532,6 +532,11 @@ export class Room extends DurableObject<Env> {
       return {};
     },
 
+    search: async (ws, { q }) => {
+      if (typeof q !== "string" || q.trim().length < 2 || q.length > 100) throw new Error("Digite pelo menos 2 letras");
+      return { messages: this.chat.search(q.trim(), member(ws)!.id) };
+    },
+
     history: async (ws, { channel, before }) => {
       if (!isChatChannel(channel) || !Number.isInteger(before)) throw new Error("Pedido inválido");
       if (isDm(channel) && !dmMembers(channel).includes(member(ws)!.id)) throw new Error("Essa conversa não é sua");
