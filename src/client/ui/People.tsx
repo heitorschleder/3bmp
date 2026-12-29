@@ -66,7 +66,7 @@ export function TagDots({ room, account }: { room: RoomClient; account: string }
   );
 }
 
-const targetOf = (room: RoomClient, account: string) => {
+export const targetOf = (room: RoomClient, account: string) => {
   const { tags, assigned } = room.tags.value;
   return { admin: isAdminOf(tags, assigned, account) };
 };

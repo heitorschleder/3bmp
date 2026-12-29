@@ -73,7 +73,7 @@ Qualquer pessoa cria tags com nome e cor e põe em qualquer um, pelo cartão. Um
 |---|---|
 | Gerenciar cargos | Criar, editar e apagar cargos, e dar ou tirar cargos |
 | Tirar da sala | Derrubar alguém e encerrar o login dela (ela pode entrar de novo) |
-| Mover pessoas | Mudar alguém de canal de voz, ou tirar do canal |
+| Mover pessoas | Mudar alguém de canal de voz (pelo cartão ou arrastando o nome até outro canal), ou tirar do canal |
 | Silenciar | Silenciar o microfone de alguém para todos, até alguém tirar o silêncio |
 | Editar mensagens | Editar mensagens de outros |
 | Apagar mensagens | Apagar mensagens de outros |

@@ -607,6 +607,15 @@ try {
   await until("Beto vê Caio em Partida e para de ouvi-lo", async () => ({
     partida: await inChannel(beto, "Partida"), hearing: (await hearing(beto)).length,
   }), (v) => v.partida.length === 1 && v.partida[0]!.includes("Caio") && v.hearing === 0);
+  // Arrastar para outro canal também move, mas só para quem tem o poder Mover pessoas.
+  const caioIn = (page: Page, channel: string) =>
+    page.getByRole("list", { name: `Em ${channel}` }).getByRole("listitem").filter({ hasText: "Caio" });
+  assert.equal(await caioIn(beto, "Partida").getAttribute("draggable"), "false", "Beto (sem Mover pessoas) não arrasta");
+  assert.equal(await caioIn(ana, "Partida").getAttribute("draggable"), "true");
+  await caioIn(ana, "Partida").dragTo(ana.getByRole("button", { name: /^Conversa/ }));
+  await caio.getByText("Conectado em Conversa").waitFor();
+  await until("Beto vê Caio em Conversa", () => inChannel(beto, "Conversa"), (l) => l.some((t) => t.includes("Caio")));
+  console.log("  ok  Admin arrasta Caio para outro canal; quem não tem o poder não arrasta");
   await caio.getByRole("button", { name: "Sair do canal de voz" }).click();
   await beto.getByRole("button", { name: "Sair do canal de voz" }).click();
 

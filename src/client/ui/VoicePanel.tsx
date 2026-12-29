@@ -1,10 +1,12 @@
 import { HashIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, MonitorIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
-import { Avatar, TagDots, UserCard, VoiceSettings } from "./People";
+import { Avatar, TagDots, UserCard, VoiceSettings, targetOf } from "./People";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { TEXT_CHANNEL, VOICE_CHANNELS, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
-import { roleColor } from "../../shared/powers";
+import { POWERS, may, roleColor } from "../../shared/powers";
+import { signal } from "@preact/signals";
+import { toast } from "sonner";
 import type { RoomClient } from "../room";
 
 /** Canais da sala, no estilo do Discord: o de texto abre o chat, e um de voz entra nele. */
@@ -77,12 +79,45 @@ export function VoicePanel({ room }: { room: RoomClient }) {
   );
 }
 
+/** Quem está sendo arrastado para outro canal agora (só quem tem o poder Mover pessoas arrasta). */
+const dragging = signal<Peer | null>(null);
+
+/** Posso arrastar essa pessoa? Precisa do poder Mover pessoas, e ninguém sem Admin move um Admin. */
+const canDrag = (room: RoomClient, peer: Peer) =>
+  peer.id !== room.me.value && !!peer.voice && may(room.actor.value, POWERS.MOVE, targetOf(room, peer.id));
+
+function moveTo(room: RoomClient, peer: Peer, channel: VoiceChannel) {
+  room.request("move", { account: peer.id, channel }).then(
+    () => toast.success(`${peer.nick} foi para ${channel}`),
+    (e) => toast.error(e instanceof Error ? e.message : "Não deu para mover"),
+  );
+}
+
 function Channel({ channel, here, disabled, members, me, speaking, room }: {
   channel: VoiceChannel; here: boolean; disabled: boolean; members: Peer[]; me: string;
   speaking: ReadonlySet<string>; room: RoomClient;
 }) {
+  const [over, setOver] = useState(false);
+  const moving = dragging.value;
+  const accepts = !!moving && moving.voice?.channel !== channel;
   return (
-    <li class="grid">
+    <li class={`grid rounded-md transition-colors ${over && accepts ? "bg-primary/15 outline-2 outline-primary" : accepts ? "outline-1 outline-dashed outline-primary/50" : ""}`}
+      onDragOver={(e) => {
+        if (!accepts) return;
+        e.preventDefault();
+        e.dataTransfer!.dropEffect = "move";
+        setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        const peer = dragging.value;
+        dragging.value = null;
+        if (peer && accepts) moveTo(room, peer, channel);
+      }}>
       <div class="flex items-center gap-0.5">
         <button type="button" disabled={disabled} aria-current={here ? "true" : undefined}
           onClick={() => void room.voice.join(channel)}
@@ -137,8 +172,18 @@ export const nameStyle = (room: RoomClient, account: string) => {
 };
 
 function Member({ peer, self, talking, room }: { peer: Peer; self: boolean; talking: boolean; room: RoomClient }) {
+  const draggable = canDrag(room, peer);
   return (
-    <li class="flex items-center gap-0.5">
+    <li class={`flex items-center gap-0.5 ${draggable ? "cursor-grab active:cursor-grabbing" : ""} ${dragging.value?.id === peer.id ? "opacity-50" : ""}`}
+      draggable={draggable}
+      title={draggable ? `Arraste ${peer.nick} para outro canal` : undefined}
+      onDragStart={(e) => {
+        if (!draggable) return;
+        e.dataTransfer!.effectAllowed = "move";
+        e.dataTransfer!.setData("text/plain", peer.nick);
+        dragging.value = peer;
+      }}
+      onDragEnd={() => (dragging.value = null)}>
       <UserCard room={room} account={peer.id}>
         <button type="button" title={self ? "Seu perfil" : `Perfil e volume de ${peer.nick}`}
           class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent">
