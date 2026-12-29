@@ -28,7 +28,7 @@ try {
   await page.getByLabel("Código de convite").fill("3bmp");
   await page.locator("form").getByRole("button", { name: "Criar conta e entrar" }).click();
   await page.getByRole("complementary", { name: "Membros" }).getByText("Ana (você)").waitFor();
-  assert.equal(await page.evaluate(() => (window as any).desktop?.version), "1.0.1");
+  assert.equal(await page.evaluate(() => (window as any).desktop?.version), "1.1.0");
   assert.equal(await page.getByText("Baixar o app para Windows").count(), 0, "dentro do app não oferece baixar");
   console.log("  ok  o app abre o site, entra e expõe a ponte");
 
@@ -43,6 +43,19 @@ try {
   assert.equal(await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered("F8")), false);
   await page.keyboard.press("Escape");
   console.log("  ok  atalho registrado no sistema e retirado");
+
+  await page.getByRole("button", { name: "Opções do app" }).click();
+  const autostart = page.getByRole("checkbox", { name: "Abrir junto com o Windows" });
+  await autostart.waitFor();
+  assert.equal(await autostart.isEnabled(), true);
+  assert.equal(await autostart.isChecked(), false, "rodando do código, não liga sozinho");
+  await autostart.click();
+  await page.waitForFunction(() => (window as any).desktop.getAutoStart());
+  assert.equal(await autostart.isChecked(), true);
+  await autostart.click();
+  await page.waitForFunction(async () => !(await (window as any).desktop.getAutoStart()));
+  await page.keyboard.press("Escape");
+  console.log("  ok  opção de abrir junto com o Windows liga e desliga");
 
   // Telas falsas no lugar das de verdade.
   await app.evaluate(({ desktopCapturer, nativeImage }) => {

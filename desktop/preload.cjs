@@ -6,6 +6,8 @@ const version = process.argv.find((a) => a.startsWith("--bmp-version="))?.split(
 contextBridge.exposeInMainWorld("desktop", {
   version,
   setHotkey: (accelerator) => ipcRenderer.invoke("hotkey:set", accelerator),
+  getAutoStart: () => ipcRenderer.invoke("autostart:get"),
+  setAutoStart: (on) => ipcRenderer.invoke("autostart:set", on),
   onHotkey: (listener) => {
     const handler = () => listener();
     ipcRenderer.on("hotkey:pressed", handler);

@@ -213,6 +213,11 @@ try {
   assert.equal(await caio.getByRole("tab").count(), 0, "sem chat aberto, sem abas");
   assert.equal(await caio.getByRole("button", { name: "Copiar link" }).count(), 0, "sem Copiar link no rodapé");
   console.log("  ok  centro alterna entre telas e chat");
+  await caio.getByRole("button", { name: "Membros" }).click();
+  await members(caio).waitFor({ state: "detached" });
+  await caio.getByRole("button", { name: "Membros" }).click();
+  await online(caio).first().waitFor();
+  console.log("  ok  botão Membros esconde e mostra a lista");
   await playing("Caio", caio, 600);
   if (shots) {
     await beto.getByRole("button", { name: "Estatísticas" }).click();

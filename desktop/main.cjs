@@ -19,6 +19,9 @@ let win = null;
 let picker = null;
 /** Atalho do microfone registrado no sistema agora. */
 let hotkey = null;
+/** Aberto pelo Windows ao ligar o computador: começa minimizado, sem tomar a tela. */
+const AT_LOGIN = "--ao-ligar";
+const startedAtLogin = process.argv.includes(AT_LOGIN);
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.setAppUserModelId("com.afonsoschleder.3bmp");
@@ -66,7 +69,7 @@ function createWindow() {
   });
   win.removeMenu();
   if (saved?.maximized) win.maximize();
-  win.once("ready-to-show", () => win?.show());
+  win.once("ready-to-show", () => (startedAtLogin ? win?.minimize() : win?.show()));
   win.on("close", () => {
     if (!win) return;
     try {
@@ -188,6 +191,38 @@ ipcMain.handle("hotkey:set", (event, accelerator) => {
   return true;
 });
 
+/* Abrir junto com o Windows ----------------------------------------------------------------- */
+
+// Só o app instalado se registra; rodando do código (npm start) a opção fica só na memória,
+// para não pôr o Electron de desenvolvimento na inicialização de ninguém.
+const canAutoStart = app.isPackaged && process.platform === "win32";
+let devAutoStart = false;
+const autoStart = () => (canAutoStart ? app.getLoginItemSettings({ args: [AT_LOGIN] }).openAtLogin : devAutoStart);
+function setAutoStart(on) {
+  if (canAutoStart) app.setLoginItemSettings({ openAtLogin: on, args: [AT_LOGIN] });
+  else devAutoStart = on;
+}
+
+/** Na primeira vez que esta versão roda, liga o abrir com o Windows (padrão). Depois vale a escolha da pessoa. */
+function autoStartByDefault() {
+  const file = path.join(app.getPath("userData"), "inicializacao.json");
+  if (fs.existsSync(file)) return;
+  setAutoStart(true);
+  try {
+    fs.writeFileSync(file, JSON.stringify({ padrao: true }));
+  } catch {
+    // Sem onde gravar: tenta ligar de novo na próxima vez, o que não muda nada.
+  }
+}
+
+const fromMainWindow = (event) => !!win && event.sender === win.webContents && fromSite(event.senderFrame?.url ?? "");
+ipcMain.handle("autostart:get", (event) => (fromMainWindow(event) ? autoStart() : false));
+ipcMain.handle("autostart:set", (event, on) => {
+  if (!fromMainWindow(event) || typeof on !== "boolean") return autoStart();
+  setAutoStart(on);
+  return autoStart();
+});
+
 /* Ciclo de vida -------------------------------------------------------------------------- */
 
 app.on("second-instance", () => {
@@ -197,6 +232,7 @@ app.on("second-instance", () => {
 });
 
 app.whenReady().then(() => {
+  if (canAutoStart) autoStartByDefault();
   setUpSession();
   createWindow();
   // A casca quase não muda (o site atualiza sozinho), mas quando mudar, instala ao fechar.

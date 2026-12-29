@@ -1,7 +1,6 @@
 import { HashIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, MonitorIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
 import { Avatar, TagDots, UserCard, VoiceSettings } from "./People";
-import { MemberList } from "./Members";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { TEXT_CHANNEL, VOICE_CHANNELS, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
@@ -41,11 +40,6 @@ export function VoicePanel({ room }: { room: RoomClient }) {
             me={me} speaking={speaking} room={room} />
         ))}
       </ul>
-      {/* Sem espaço para a coluna da direita (tela estreita ou de pé), os membros ficam aqui embaixo dos canais. */}
-      <section aria-label="Membros na lateral" class="border-t lg:landscape:hidden">
-        <h2 class="px-3 pt-3 text-sm font-medium text-muted-foreground">Membros</h2>
-        <MemberList room={room} side="right" />
-      </section>
       </div>
 
       {voice.idleWarning.value && (

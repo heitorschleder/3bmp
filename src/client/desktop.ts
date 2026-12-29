@@ -9,6 +9,9 @@ interface DesktopBridge {
   setHotkey(accelerator: string | null): Promise<boolean>;
   /** Chamado a cada toque no atalho global. Devolve a função que para de ouvir. */
   onHotkey(listener: () => void): () => void;
+  /** Abrir junto com o Windows. Ausente nas versões do app anteriores à 1.1.0. */
+  getAutoStart?(): Promise<boolean>;
+  setAutoStart?(on: boolean): Promise<boolean>;
 }
 
 export const desktop = (globalThis as { desktop?: DesktopBridge }).desktop ?? null;

@@ -1,4 +1,4 @@
-import { ActivityIcon, HashIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, LogOutIcon, MonitorIcon, MonitorUpIcon, MonitorXIcon, UsersIcon } from "lucide-react";
+import { ActivityIcon, HashIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, LogOutIcon, MonitorIcon, MonitorUpIcon, MonitorXIcon, UsersIcon, UsersRoundIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -50,6 +50,15 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
   const usage = room.usage.value;
   const showUsage = usage && (stats || usage.used >= usage.limit * 0.8);
   const chatChannel = room.chat.open.value;
+  // Lista de membros à direita: o botão do rodapé esconde e mostra. Começa aberta, menos no celular.
+  const [members, setMembers] = useState(() => {
+    const saved = localStorage.getItem("membersOpen");
+    return saved ? saved === "1" : matchMedia("(min-width: 48rem)").matches;
+  });
+  const toggleMembers = () => {
+    localStorage.setItem("membersOpen", members ? "0" : "1");
+    setMembers(!members);
+  };
   // O centro mostra uma coisa por vez: as telas ou o chat aberto.
   const [view, setView] = useState<"screens" | "chat">("screens");
   useLayoutEffect(() => setView(chatChannel ? "chat" : "screens"), [chatChannel]);
@@ -138,7 +147,7 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
   return (
     <div class="flex h-dvh flex-col">
     <Banner room={room} />
-    <div class="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-cols-[15rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)_auto] lg:landscape:grid-cols-[15rem_minmax(0,1fr)_16rem]">
+    <div class={`grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[minmax(0,1fr)_auto] ${members ? "md:grid-cols-[15rem_minmax(0,1fr)_16rem]" : "md:grid-cols-[15rem_minmax(0,1fr)]"}`}>
       <div class="grid min-h-0 max-md:max-h-[42dvh]">
         <VoicePanel room={room} />
       </div>
@@ -177,9 +186,17 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
       </main>
       {chatShown && <ChatPanel room={room} channel={chatChannel} />}
       </div>
-      <aside aria-label="Membros" class="hidden min-h-0 overflow-y-auto border-l bg-card lg:landscape:block">
-        <MemberList room={room} />
-      </aside>
+      {members && (
+        // No celular a lista abre por cima, encostada à direita.
+        <aside aria-label="Membros"
+          class="min-h-0 overflow-y-auto border-l bg-card max-md:fixed max-md:inset-y-0 max-md:right-0 max-md:z-40 max-md:w-72 max-md:shadow-xl">
+          <div class="flex items-center justify-between border-b px-3 py-2 md:hidden">
+            <h2 class="font-medium">Membros</h2>
+            <Button variant="ghost" size="icon" aria-label="Fechar os membros" onClick={toggleMembers}><XIcon /></Button>
+          </div>
+          <MemberList room={room} />
+        </aside>
+      )}
 
       <footer class="col-span-full flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t bg-card px-3 py-2">
         <AppInvite />
@@ -189,6 +206,10 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
             <MessageSquareIcon /><span class="max-xl:sr-only">Chat</span><Unread count={room.chat.totalUnread.value} />
           </Button>
           <Button variant="ghost" disabled={status !== "open"} title="Mandar um aviso" onClick={() => setAnnouncing(true)}><MegaphoneIcon /><span class="max-xl:sr-only">Aviso</span></Button>
+          <Button variant="ghost" aria-pressed={members} title={members ? "Esconder os membros" : "Mostrar os membros"}
+            className="aria-pressed:bg-accent" onClick={toggleMembers}>
+            <UsersRoundIcon /><span class="max-xl:sr-only">Membros</span>
+          </Button>
           <Button variant="ghost" aria-pressed={stats} title="Estatísticas" onClick={() => setStats(!stats)} className="aria-pressed:bg-accent">
             <ActivityIcon /><span class="max-xl:sr-only">Estatísticas</span>
           </Button>

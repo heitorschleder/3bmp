@@ -19,3 +19,7 @@ Pedido: tirar "Copiar link" do rodapé; lista de todas as contas à direita com 
 
 - A coluna da direita só existe com tela deitada e larga (`lg:landscape`). Em tela de pé ou estreita, a lista de membros fica na coluna da esquerda, embaixo dos canais. Some o botão "Membros" do rodapé.
 - Em tela de pé, até três telas compartilhadas ficam uma embaixo da outra; com quatro ou mais, duas por linha.
+
+## Revisão: membros sempre à direita, com botão
+
+O usuário não quis a lista na esquerda. Ela fica sempre à direita, em qualquer tela, e o botão "Membros" do rodapé esconde e mostra (guardado no navegador; começa aberta, menos no celular, onde abre por cima). As telas de pé continuam empilhadas.
