@@ -8,7 +8,7 @@ const fresh = () => new Accounts(memorySql());
 describe("contas", () => {
   it("cadastra e entra", async () => {
     const a = fresh();
-    const ana = await a.register("Ana", "senha-boa-1", "Ana");
+    const ana = await a.register("ana", "senha-boa-1", "Ana");
     expect(ana).toMatchObject({ username: "ana", nick: "Ana", avatar: null, silenced: false });
     expect((await a.login("ana", "senha-boa-1")).id).toBe(ana.id);
     await expect(a.login("ana", "errada123")).rejects.toThrow("Usuário ou senha incorretos");
@@ -74,4 +74,11 @@ describe("contas", () => {
     expect(await a.session(token)).toBe(null);
     expect(a.all()).toEqual([]);
   });
+});
+
+it("recusa login com maiúscula no cadastro, mas entra com qualquer caixa", async () => {
+  const a = fresh();
+  await expect(a.register("Heitor", "senha-boa-1", "Heitor")).rejects.toThrow("só letras minúsculas");
+  await expect(a.register("heitor", "Qualquer Coisa! ç 😀", "Heitor")).resolves.toMatchObject({ username: "heitor" });
+  await expect(a.login("HEITOR", "Qualquer Coisa! ç 😀")).resolves.toBeTruthy();
 });

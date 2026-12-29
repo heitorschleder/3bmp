@@ -60,7 +60,9 @@ export class Accounts {
   }
 
   async register(username: unknown, password: unknown, nick: unknown): Promise<Account> {
-    const user = typeof username === "string" ? username.trim().toLowerCase() : "";
+    // O login é só minúsculo: maiúsculas são recusadas, não trocadas sem avisar. (Entrar aceita qualquer caixa.)
+    const user = typeof username === "string" ? username.trim() : "";
+    if (/[A-ZÀ-Þ]/.test(user)) throw new Error("Usuário: use só letras minúsculas.");
     if (!USERNAME.test(user)) {
       throw new Error("Usuário: use de 3 a 20 letras minúsculas, números, ponto, traço ou sublinhado.");
     }
