@@ -6,6 +6,7 @@ import {
 import { actorOf } from "../shared/powers";
 import { arrivals, chime, fanfare, hotkeyFrom, muteHotkey, prepareAvatar, sameHotkey, typingKey } from "./people";
 import { ChatClient } from "./chat";
+import { desktop, globalHotkey } from "./desktop";
 import { AudioSourceError, Publisher } from "./publisher";
 import { describe, report } from "./report";
 import type { Settings } from "./quality";
@@ -83,12 +84,15 @@ export class RoomClient {
     });
     document.addEventListener("visibilitychange", this.visibility);
     document.addEventListener("keydown", this.hotkey);
+    // No app para Windows o atalho vem do sistema, mesmo com o jogo em foco.
+    this.offDesktop = desktop?.onHotkey(() => this.toggleMute()) ?? null;
     this.meterTimer = window.setInterval(() => void this.meter(), METER_EVERY);
   }
 
   leave() {
     document.removeEventListener("visibilitychange", this.visibility);
     document.removeEventListener("keydown", this.hotkey);
+    this.offDesktop?.();
     clearInterval(this.meterTimer);
     this.voice.leave();
     clearTimeout(this.hiddenTimer);
@@ -135,8 +139,10 @@ export class RoomClient {
           .then((all) => all.filter((d) => d.kind === "audiooutput").map((d) => `${d.deviceId === "default" ? "[padrão] " : d.deviceId === "communications" ? "[comunicação] " : ""}${d.label}`))
           .catch(() => []),
       });
-      // NotAllowedError é a pessoa fechando o seletor; não é um problema a relatar.
+      // NotAllowedError é a pessoa fechando o seletor; não é um problema a relatar. No app para Windows,
+      // cancelar o seletor próprio chega como AbortError com esta mensagem.
       if (e instanceof DOMException && e.name === "NotAllowedError") return;
+      if (desktop && e instanceof DOMException && e.name === "AbortError" && /capture constraints/i.test(e.message)) return;
       // No Windows, o som do sistema falha com programas de áudio virtuais ou dispositivos em modo exclusivo,
       // e o navegador cancela a captura inteira junto.
       if (e instanceof AudioSourceError) {
@@ -184,7 +190,16 @@ export class RoomClient {
     await this.request("profile", { avatar: body.id });
   }
 
+  private offDesktop: (() => void) | null = null;
+
+  private toggleMute() {
+    if (!this.voice.channel.value || this.account.value.silenced) return;
+    this.voice.setMuted(!this.voice.muted.value);
+  }
+
   private hotkey = (e: KeyboardEvent) => {
+    // Com o atalho global ligado, o sistema já entrega a tecla; contar aqui de novo desfaria o toque.
+    if (globalHotkey.value === "on") return;
     const key = muteHotkey.value;
     const pressed = hotkeyFrom(e);
     if (!key || !pressed || e.repeat || !sameHotkey(key, pressed) || !this.voice.channel.value) return;

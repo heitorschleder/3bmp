@@ -90,6 +90,23 @@ Toda sala tem o canal de texto `bate-papo` e um chat para cada canal de voz. Dá
 
 O histórico fica no SQLite do Durable Object da sala: as últimas 2000 mensagens de cada canal e até 300 MB de arquivos, que somem depois de 60 dias ou quando o espaço acaba (a mensagem fica, sem o arquivo). Quem escreveu pode editar e apagar a própria mensagem; a editada mostra "(editada)".
 
+## App para Windows
+
+A pasta `desktop/` tem um app em Electron que abre o site publicado numa janela própria. Tudo o que muda no site chega ao app sem versão nova. O que ele acrescenta ao navegador:
+
+- o atalho do microfone funciona com o jogo em foco (a tecla deixa de chegar ao jogo enquanto o app estiver aberto);
+- a voz e os timers não são freados com a janela minimizada;
+- um seletor próprio de tela ou janela, com o som do computador inteiro (o site pede ao navegador para tirar desse som o que o próprio 3BMP toca).
+
+O instalador é montado pelo GitHub Actions (`.github/workflows/desktop.yml`) e publicado no GitHub Releases. Para lançar uma versão, suba `version` em `desktop/package.json` e crie a tag `v<versão>`. O app instalado se atualiza sozinho. O instalador não é assinado, então na primeira vez o Windows avisa: clique em **Mais informações** e **Executar assim mesmo**. Quem usa o site no Windows vê o link **Baixar o app para Windows**.
+
+```sh
+cd desktop && npm install
+npm run dev               # o app apontando para o npm run dev (http://localhost:5173)
+npm start                 # o app apontando para o site publicado
+cd .. && npm run test:desktop   # abre o app, cria conta, liga o atalho e abre o seletor
+```
+
 ## Como funciona
 
 ```

@@ -1,0 +1,32 @@
+{
+  "name": "3bmp-desktop",
+  "productName": "3BMP",
+  "version": "1.0.0",
+  "description": "3BMP para Windows: o site do 3º Batalhão Marreta Preta numa janela, com atalho global do microfone",
+  "author": "3º Batalhão Marreta Preta",
+  "license": "MIT",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dev": "BMP_URL=http://localhost:5173 electron .",
+    "dist": "electron-builder --win",
+    "release": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.afonsoschleder.3bmp",
+    "productName": "3BMP",
+    "files": ["main.cjs", "preload.cjs", "picker.html", "picker.js", "picker-preload.cjs", "build/icon.png"],
+    "directories": { "buildResources": "build", "output": "dist" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico", "artifactName": "3BMP-Setup.${ext}" },
+    "nsis": { "oneClick": true, "perMachine": false, "shortcutName": "3BMP" },
+    "publish": { "provider": "github", "owner": "heitorschleder", "repo": "3bmp", "releaseType": "release" }
+  }
+}

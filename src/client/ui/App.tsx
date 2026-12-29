@@ -1,9 +1,11 @@
+import { DownloadIcon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NICK_MAX, PASSWORD_MIN, cleanNick, type Account } from "../../shared/protocol";
 import { avatar } from "../bitmap";
+import { DOWNLOAD_URL, offerDownload } from "../desktop";
 import { RoomClient } from "../room";
 import { RoomView } from "./Room";
 
@@ -174,6 +176,11 @@ function Entry({ message, onEnter }: { message: string; onEnter(account: Account
           <p class="text-sm text-muted-foreground">Esqueceu a senha? Peça para um admin gerar uma nova.</p>
         )}
       </form>
+      {offerDownload && (
+        <a href={DOWNLOAD_URL} class="flex items-center gap-2 text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+          <DownloadIcon className="size-4" aria-hidden />Baixar o app para Windows
+        </a>
+      )}
     </CrestLayout>
   );
 }

@@ -15,6 +15,7 @@ import {
 } from "../../shared/protocol";
 import { POWERS, POWER_LABELS, isAdminOf, may } from "../../shared/powers";
 import { avatar as pixelAvatar } from "../bitmap";
+import { DOWNLOAD_URL, desktop, globalHotkey, offerDownload } from "../desktop";
 import { hotkeyFrom, hotkeyLabel, muteHotkey, setMuteHotkey, setSounds, sounds } from "../people";
 import type { RoomClient } from "../room";
 import { MAX_VOICE_VOLUME, storedVoiceVolume } from "../voice";
@@ -489,7 +490,11 @@ export function VoiceSettings({ room }: { room: RoomClient }) {
             </div>
           )}
           <p class="text-xs text-muted-foreground">
-            Funciona com a janela do 3BMP em foco. Com o jogo em primeiro plano, o navegador não recebe as teclas.
+            {globalHotkey.value === "on" ? "Funciona mesmo com o jogo em foco. Enquanto o 3BMP estiver aberto, a tecla não chega ao jogo."
+              : globalHotkey.value === "taken" ? "Outro programa já usa essa tecla, então ela só funciona com o 3BMP em foco. Escolha outra."
+              : desktop ? "Funciona mesmo com o jogo em foco."
+              : "Funciona com a janela do 3BMP em foco. Com o jogo em primeiro plano, o navegador não recebe as teclas."}
+            {offerDownload && <> No <a href={DOWNLOAD_URL} class="underline underline-offset-2 hover:text-foreground">app para Windows</a> funciona com o jogo em foco.</>}
           </p>
         </section>
         <div class="flex items-start gap-2">

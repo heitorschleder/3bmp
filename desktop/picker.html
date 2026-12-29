@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self'">
+<title>Escolher o que compartilhar</title>
+<style>
+  :root { color-scheme: dark; --bg: #111; --card: #1b1b1b; --line: #2e2e2e; --muted: #9a9a9a; --fg: #ededed; --accent: #d9d4c7; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; background: var(--bg); color: var(--fg);
+         font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+  header, footer { padding: 14px 18px; }
+  header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  main { overflow-y: auto; padding: 0 18px 12px; }
+  h2 { margin: 14px 0 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+  button.source { display: grid; gap: 6px; padding: 8px; border: 2px solid transparent; border-radius: 8px; background: var(--card);
+                  color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  button.source:hover { border-color: var(--line); }
+  button.source:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.source[aria-pressed="true"] { border-color: var(--accent); }
+  .thumb { aspect-ratio: 16 / 9; width: 100%; border-radius: 4px; background: #000; object-fit: contain; }
+  .empty { display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+  .name { display: flex; gap: 6px; align-items: center; min-width: 0; }
+  .name img { width: 16px; height: 16px; flex: none; }
+  .name span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  footer { display: flex; gap: 10px; align-items: center; border-top: 1px solid var(--line); }
+  footer p { margin: 0 auto 0 0; color: var(--muted); }
+  footer button { padding: 8px 16px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--fg);
+                  font: inherit; cursor: pointer; }
+  footer button.primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
+  footer button:disabled { opacity: .45; cursor: default; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Escolher o que compartilhar</h1>
+    <p>Jogo em tela cheia exclusiva sai preto: use janela sem bordas.</p>
+  </header>
+  <main>
+    <h2 id="screens-title">Telas inteiras</h2>
+    <div class="grid" id="screens" role="group" aria-labelledby="screens-title"></div>
+    <h2 id="windows-title">Janelas</h2>
+    <div class="grid" id="windows" role="group" aria-labelledby="windows-title"></div>
+  </main>
+  <footer>
+    <p id="audio"></p>
+    <button type="button" id="cancel">Cancelar</button>
+    <button type="button" id="share" class="primary" disabled>Compartilhar</button>
+  </footer>
+  <script src="picker.js"></script>
+</body>
+</html>

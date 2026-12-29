@@ -16,3 +16,15 @@ it("limpa o nickname", () => {
   expect(cleanNick(42)).toBe("");
   expect([...cleanNick("😀".repeat(50))]).toHaveLength(NICK_MAX);
 });
+
+it("converte o atalho do microfone para o formato do Electron", async () => {
+  const { accelerator } = await import("../src/client/accelerator.ts");
+  const key = (code: string, mods: Partial<Record<"ctrl" | "alt" | "shift" | "meta", boolean>> = {}) =>
+    ({ code, ctrl: false, alt: false, shift: false, meta: false, ...mods });
+  expect(accelerator(key("F8"))).toBe("F8");
+  expect(accelerator(key("KeyM", { ctrl: true, shift: true }))).toBe("Control+Shift+M");
+  expect(accelerator(key("Digit5", { alt: true }))).toBe("Alt+5");
+  expect(accelerator(key("Numpad0"))).toBe("num0");
+  expect(accelerator(key("Backquote"))).toBe("`");
+  expect(accelerator(key("IntlRo"))).toBe(null);
+});

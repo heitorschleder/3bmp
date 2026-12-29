@@ -50,7 +50,8 @@ export class Publisher {
         : {
           video: captureConstraints(settings),
           audio: settings.audio && !fromDevice
-            ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+            // restrictOwnAudio: o som do sistema vem sem o que esta página toca (as vozes do canal), para não voltar para elas.
+            ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, ...{ restrictOwnAudio: true } }
             : false,
           // Dicas para o seletor do navegador; quem não conhece ignora. Com `windowAudio: "window"`, escolher
           // a janela de um jogo manda só o som do jogo, sem passar pelo som do sistema (nem pelo Discord).

@@ -1,3 +1,4 @@
+import { desktop } from "../desktop";
 import { useEffect, useState } from "preact/hooks";
 import { ChevronDownIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -42,7 +43,7 @@ export function ShareDialog({ room, open, onOpenChange }: { room: RoomClient; op
               {live ? "Qualidade da transmissão" : "Compartilhar tela"}
             </DialogTitle>
             <DialogDescription>
-              {live ? "A troca vale na hora, sem interromper quem está assistindo." : "Depois você escolhe a tela, janela ou aba."}
+              {live ? "A troca vale na hora, sem interromper quem está assistindo." : desktop ? "Depois você escolhe a tela ou a janela." : "Depois você escolhe a tela, janela ou aba."}
             </DialogDescription>
           </DialogHeader>
 
@@ -57,7 +58,7 @@ export function ShareDialog({ room, open, onOpenChange }: { room: RoomClient; op
           {!live && (
             <>
               <Check id="audio" checked={s.audio} onChange={(audio) => set({ audio })} label="Enviar o som"
-                hint="No Chrome e no Edge. Com a janela de um jogo, vai só o som do jogo." />
+                hint={desktop ? "Vai o som do computador inteiro." : "No Chrome e no Edge. Com a janela de um jogo, vai só o som do jogo."} />
               {s.audio && <AudioSource value={s.audioSource} onChange={(audioSource) => set({ audioSource })} />}
               <Collapsible className="grid gap-4">
                 <CollapsibleTrigger asChild>
@@ -136,7 +137,7 @@ function AudioSource({ value, onChange }: { value: string; onChange(v: string): 
       <Label htmlFor="audio-source">De onde vem o som</Label>
       <NativeSelect id="audio-source" value={value} className="w-full"
         onChange={(e) => onChange(e.currentTarget.value)}>
-        <NativeSelectOption value="">Da guia ou da tela que eu escolher</NativeSelectOption>
+        <NativeSelectOption value="">{desktop ? "Do computador (som do sistema)" : "Da guia ou da tela que eu escolher"}</NativeSelectOption>
         {inputs.map((d) => (
           <NativeSelectOption key={d.deviceId} value={d.deviceId}>
             {isLoopback(d.label) ? `${d.label}: som do computador` : `${d.label}: microfone, envia a sua voz`}
