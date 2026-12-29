@@ -1,4 +1,4 @@
-import { HashIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
+import { HashIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, MonitorIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
 import { Avatar, TagDots, UserCard, VoiceSettings } from "./People";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,7 @@ export function VoicePanel({ room }: { room: RoomClient }) {
             me={me} speaking={speaking} room={room} />
         ))}
       </ul>
+      <Lobby room={room} people={peers.filter((p) => !p.voice)} me={me} />
       </div>
 
       {voice.idleWarning.value && (
@@ -128,12 +129,25 @@ export function Unread({ count }: { count: number }) {
   );
 }
 
+/** Quem está na sala sem estar em nenhum canal de voz. */
+function Lobby({ room, people, me }: { room: RoomClient; people: Peer[]; me: string }) {
+  if (!people.length) return null;
+  return (
+    <>
+      <h2 class="px-3 pt-2 pb-1 text-sm font-medium text-muted-foreground">Na sala</h2>
+      <ul class="grid gap-0.5 px-2 pb-2" aria-label="Na sala">
+        {people.map((p) => <Member key={p.id} peer={p} self={p.id === me} talking={false} room={room} />)}
+      </ul>
+    </>
+  );
+}
+
 function Member({ peer, self, talking, room }: { peer: Peer; self: boolean; talking: boolean; room: RoomClient }) {
   return (
-    <li class="grid">
+    <li class="flex items-center gap-0.5">
       <UserCard room={room} peer={peer}>
         <button type="button" title={self ? "Seu perfil" : `Perfil e volume de ${peer.nick}`}
-          class="flex items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent">
+          class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent">
           <Avatar room={room} nick={peer.nick} avatar={peer.avatar}
             className={`size-6 transition-shadow ${talking ? "ring-2 ring-primary ring-offset-2 ring-offset-card" : ""}`} />
           <span class={`truncate ${talking ? "text-foreground" : "text-muted-foreground"}`}>
@@ -147,7 +161,21 @@ function Member({ peer, self, talking, room }: { peer: Peer; self: boolean; talk
           </span>
         </button>
       </UserCard>
+      {peer.share && <ScreenButton room={room} peer={peer} self={self} />}
     </li>
+  );
+}
+
+/** Ícone de tela de quem está transmitindo: clique para abrir (ou fechar) a tela da pessoa. */
+function ScreenButton({ room, peer, self }: { room: RoomClient; peer: Peer; self: boolean }) {
+  const watching = room.watchers.value.has(peer.id);
+  const label = self ? "Você está compartilhando a tela" : watching ? `Fechar a tela de ${peer.nick}` : `Assistir a tela de ${peer.nick}`;
+  return (
+    <button type="button" aria-label={label} title={label} aria-pressed={self ? undefined : watching} disabled={self}
+      onClick={() => (watching ? room.unwatch(peer.id) : room.watch(peer.id))}
+      class="grid size-7 shrink-0 place-items-center rounded-md text-destructive enabled:hover:bg-accent aria-pressed:bg-destructive/20 disabled:cursor-default">
+      <MonitorIcon className="size-4" aria-hidden />
+    </button>
   );
 }
 

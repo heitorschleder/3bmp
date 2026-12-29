@@ -81,7 +81,7 @@ async function person(nick: string, url: string): Promise<Page> {
     await field.fill(password);
   }
   await page.locator("form button").click();
-  await page.getByRole("list", { name: /na sala/ }).getByRole("listitem").filter({ hasText: `${nick} (você)` }).waitFor();
+  await page.getByRole("list", { name: /na sala/i }).getByRole("listitem").filter({ hasText: `${nick} (você)` }).waitFor();
   return page;
 }
 
@@ -138,7 +138,7 @@ try {
   if (shots) await ana.screenshot({ path: `${shots}/2-vazia.png` });
   const beto = await person("Beto", link);
   const caio = await person("Caio", link);
-  await until("três pessoas na sala", () => ana.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 3);
+  await until("três pessoas na sala", () => ana.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 3);
   const chimes = (page: Page) => page.evaluate(() => (window as any).chimes as string[]);
   await until("Ana ouve o som de entrada de Beto e Caio", () => chimes(ana), (c) => c.length === 2 && c.every((k) => k === "join"));
   assert.deepEqual(await chimes(caio), [], "quem acabou de entrar não ouve som");
@@ -154,7 +154,7 @@ try {
     await ana.getByText("Você está compartilhando").waitFor({ timeout: 20_000 });
   };
   await share(false);
-  await beto.getByRole("button", { name: "Assistir" }).waitFor();
+  await beto.getByRole("button", { name: "Assistir", exact: true }).waitFor();
   const offered = await ana.evaluate(() => {
     const pc = (window as any).pcs.at(-1) as RTCPeerConnection;
     const fmtp = (sdp = "") => sdp.split("\r\n").filter((l) => /^a=(rtpmap|fmtp):\d+ (H264|profile|level-asym)/i.test(l) || /^a=rtpmap:\d+ (H264|VP9|AV1|VP8)/.test(l));
@@ -165,13 +165,16 @@ try {
   if (shots) await ana.screenshot({ path: `${shots}/4-transmitindo.png` });
 
   const clicked = Date.now();
-  await beto.getByRole("button", { name: "Assistir" }).click();
+  await beto.getByRole("button", { name: "Assistir", exact: true }).click();
   await until("imagem cheia para Beto", () => video(beto), (v) => v.width > 600);
   console.log(`      do clique à imagem cheia: ${Date.now() - clicked} ms`);
   await playing("Beto", beto, 600);
   await until("com espectador, volta à qualidade cheia", () => sent(ana), (s) => s[0]!.fps >= 10 && s[0]!.width > 600);
   await ana.getByText("Assistindo agora: Beto").waitFor();
-  await caio.getByRole("button", { name: "Assistir" }).click();
+  // Caio abre pelo ícone de tela ao lado do nome de Ana, na lista da sala.
+  await caio.getByRole("button", { name: "Assistir a tela de Ana" }).click();
+  await caio.getByRole("button", { name: "Fechar a tela de Ana" }).waitFor();
+  console.log("  ok  ícone de tela na lista abre a tela de Ana");
   await playing("Caio", caio, 600);
   if (shots) {
     await beto.getByRole("button", { name: "Estatísticas" }).click();
@@ -192,18 +195,18 @@ try {
   await ana.getByText("Você está compartilhando").waitFor();
   await until("Caio reabre sozinho", () => connections(caio), (n) => n >= 2);
   await playing("Caio após Ana cair", caio, 600);
-  await until("ninguém duplicado", () => ana.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 3);
+  await until("ninguém duplicado", () => ana.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 3);
 
   console.log("Encerramento");
-  await beto.getByRole("button", { name: "Fechar" }).click();
-  await caio.getByRole("button", { name: "Fechar" }).click();
+  await beto.getByRole("button", { name: "Fechar", exact: true }).click();
+  await caio.getByRole("button", { name: "Fechar", exact: true }).click();
   await until("volta para a espera quando todos fecham", () => sent(ana), (s) => s[0]!.fps <= 2 && s[0]!.width < 400);
   await ana.getByRole("button", { name: "Parar de compartilhar" }).click();
   await beto.getByText("Ninguém está compartilhando").waitFor();
 
   console.log("Versão leve e som");
   await share(true);
-  await beto.getByRole("button", { name: "Assistir" }).click();
+  await beto.getByRole("button", { name: "Assistir", exact: true }).click();
   await playing("Beto", beto, 600);
   await beto.getByRole("button", { name: "Silenciar" }).waitFor({ state: "attached" });
   const usage = () => fetch(`${base}/api/usage`).then((r) => r.json() as Promise<{ used: number; limit: number }>);
@@ -260,7 +263,7 @@ try {
   await picker.selectOption({ label: "Fake Audio Input 1: microfone, envia a sua voz" });
   await ana.getByRole("button", { name: "Escolher tela" }).click();
   await ana.getByText("Você está compartilhando").waitFor({ timeout: 20_000 });
-  await beto.getByRole("button", { name: "Assistir" }).click();
+  await beto.getByRole("button", { name: "Assistir", exact: true }).click();
   await playing("Beto", beto);
   let loudest = 0;
   await until("Beto ouve o som da entrada", async () => (loudest = Math.max(loudest, await level())), (l) => l > 0.05);
@@ -432,10 +435,10 @@ try {
   });
   assert.equal(refused, 403, "quem não está na sala não envia arquivo");
   console.log("  ok  envio de quem não está na sala é recusado");
-  await until("Ana saiu da lista de Duda", () => ana.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 3);
+  await until("Ana saiu da lista de Duda", () => ana.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 3);
 
   console.log("Perfis, tags e aviso");
-  const footer = (page: Page, nick: string) => page.getByRole("list", { name: /na sala/ }).getByRole("button", { name: new RegExp(`^${nick}`) });
+  const footer = (page: Page, nick: string) => page.getByRole("list", { name: /na sala/i }).getByRole("button", { name: new RegExp(`^${nick}`) });
   await footer(ana, "Ana").click();
   const face = await ana.evaluate(async () => {
     const c = new OffscreenCanvas(600, 400);
@@ -447,7 +450,7 @@ try {
   await ana.getByRole("button", { name: "Remover foto" }).waitFor();
   await ana.keyboard.press("Escape");
   await until("Beto vê a foto de Ana, quadrada", () => beto.evaluate(() => {
-    const img = [...document.querySelectorAll<HTMLImageElement>("footer img")].find((i) => i.src.includes("/avatars/"));
+    const img = [...document.querySelectorAll<HTMLImageElement>("aside img")].find((i) => i.src.includes("/avatars/"));
     return img?.naturalWidth ? `${img.naturalWidth}x${img.naturalHeight}` : "";
   }), (v) => v === "160x160");
   await ana.getByLabel("Mensagem para chat de Partida").fill("agora com foto");
@@ -473,7 +476,7 @@ try {
   await caioCard.getByRole("menuitemcheckbox", { name: /Sniper/ }).click();
   await caioCard.getByRole("button", { name: "Tirar a tag Sniper" }).waitFor();
   await caio.keyboard.press("Escape");
-  await until("Ana vê a tag em Caio, na lista", () => ana.getByRole("list", { name: /na sala/ }).getByTitle("Sniper").count(), (n) => n === 2);
+  await until("Ana vê a tag em Caio, na lista", () => ana.getByRole("list", { name: /na sala/i }).getByTitle("Sniper").count(), (n) => n === 2);
   if (shots) await beto.screenshot({ path: `${shots}/12-perfis.png` });
 
   await ana.getByRole("button", { name: "Aviso", exact: true }).click();
@@ -499,7 +502,7 @@ try {
 
   console.log("Saída");
   await ana.getByRole("button", { name: "Sair" }).click();
-  await until("Ana saiu da lista", () => beto.getByRole("list", { name: /na sala/ }).getByRole("listitem").count(), (n) => n === 2);
+  await until("Ana saiu da lista", () => beto.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 2);
   await until("Beto ouve o som de saída", () => chimes(beto), (c) => c.at(-1) === "leave");
 
   console.log("Proteções");
