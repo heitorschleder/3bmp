@@ -35,3 +35,5 @@ jobs:
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "3BMP para Windows $GITHUB_REF_NAME" \
             --notes "Baixe o 3BMP-Setup.exe e abra. Na primeira vez o Windows avisa que o app não é assinado: clique em Mais informações e Executar assim mesmo. Quem já tem o app recebe esta versão sozinho."
           gh release upload "$GITHUB_REF_NAME" dist/3BMP-Setup.exe dist/3BMP-Setup.exe.blockmap dist/latest.yml --clobber
+          # Rascunho não aparece em releases/latest, de onde vêm o link de download e a atualização automática.
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
