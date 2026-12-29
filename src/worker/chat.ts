@@ -1,5 +1,5 @@
 import {
-  CHAT_CHANNELS, CHAT_TEXT_MAX, FILE_MAX, isFileType,
+  CHAT_CHANNELS, CHAT_TEXT_MAX, FILE_MAX, isDm, isFileType,
   type ChatChannel, type ChatFile, type ChatMessage, type FileType, type Reaction,
 } from "../shared/protocol";
 
@@ -40,11 +40,14 @@ export class Chat {
     `);
   }
 
-  /** As últimas mensagens de cada canal, e quais canais têm mais para trás. */
-  recent() {
+  /** As últimas mensagens de cada canal (e das conversas privadas de `me`), e quais canais têm mais para trás. */
+  recent(me: string) {
     const messages: ChatMessage[] = [];
     const more: ChatChannel[] = [];
-    for (const channel of CHAT_CHANNELS) {
+    const dms = this.sql.exec<{ channel: string }>(
+      `SELECT DISTINCT channel FROM messages WHERE channel LIKE ? OR channel LIKE ?`, `dm:${me}:%`, `dm:%:${me}`,
+    ).toArray().map((r) => r.channel).filter(isDm);
+    for (const channel of [...CHAT_CHANNELS, ...dms]) {
       const { messages: page, more: older } = this.page(channel, Number.MAX_SAFE_INTEGER);
       messages.push(...page);
       if (older) more.push(channel);
@@ -69,6 +72,11 @@ export class Chat {
     ).one();
     if (changed(this.sql.exec(`DELETE FROM messages WHERE channel = ? AND id <= ?`, channel, id - KEEP_MESSAGES))) this.sql.exec(`DELETE FROM reactions WHERE message NOT IN (SELECT id FROM messages)`);
     return this.select(`WHERE m.id = ?`, id)[0]!;
+  }
+
+  /** Canal da mensagem, ou null se ela não existe mais. */
+  channelOf(id: number): ChatChannel | null {
+    return (this.sql.exec<{ channel: string }>(`SELECT channel FROM messages WHERE id = ?`, id).toArray()[0]?.channel as ChatChannel) ?? null;
   }
 
   /** Conta que escreveu a mensagem, ou null se ela não existe mais. */

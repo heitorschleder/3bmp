@@ -2,8 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import { klipyGif } from "./klipy";
 import {
   AVATAR_ID, AVATAR_MAX, CLOSE_BAD_REQUEST, CLOSE_FULL, CLOSE_KICKED, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT,
-  FILE_ID, FILE_MAX, isEmoji, isChatChannel, isFileType, isLayer, isVoiceChannel,
-  type Account, type ClientMessage, type Layer, type Op, type Peer, type Requests, type ServerMessage, type ShareInfo, type VoiceInfo,
+  FILE_ID, FILE_MAX, dmMembers, isDm, isEmoji, isChatChannel, isFileType, isLayer, isVoiceChannel,
+  type Account, type ChatChannel, type ClientMessage, type Layer, type Op, type Peer, type Requests, type ServerMessage, type ShareInfo, type VoiceInfo,
 } from "../shared/protocol";
 import { POWERS, may } from "../shared/powers";
 import { Accounts, SESSION_MS, sameSecret } from "./accounts";
@@ -164,7 +164,7 @@ export class Room extends DurableObject<Env> {
     send(ws, { t: "accounts", accounts: this.accounts.all() });
     send(ws, { t: "tags", ...this.people.tags() });
     send(ws, { t: "welcome", id, iceServers, usage: status, voiceIdleMinutes: Number(this.env.VOICE_IDLE_MINUTES) || 30 });
-    send(ws, { t: "chat", replace: true, ...this.chat.recent() });
+    send(ws, { t: "chat", replace: true, ...this.chat.recent(id) });
     send(ws, { t: "banner", banner: this.people.advance().banner });
   }
 
@@ -356,31 +356,40 @@ export class Room extends DurableObject<Env> {
       }
       const size = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) < 100_000 ? (v as number) : 0);
       const fileName = typeof name === "string" ? [...name.replace(/\p{C}/gu, "")].slice(0, 120).join("") : "";
+      if (isDm(channel)) {
+        const [a, b] = dmMembers(channel);
+        if (a !== me.id && b !== me.id) throw new Error("Essa conversa não é sua");
+        if (!this.accounts.get(a === me.id ? b : a)) throw new Error("Essa conta não existe mais");
+      }
       const message = this.chat.add(channel, me.id, me.nick, me.avatar, text, file ? { id: file, w: size(w), h: size(h), name: fileName } : null);
-      for (const [other] of this.members()) send(other, { t: "chat", messages: [message] });
+      for (const other of this.audience(channel)) send(other, { t: "chat", messages: [message] });
       return {};
     },
 
     unsay: async (ws, { id }) => {
-      if (!Number.isInteger(id) || !this.chat.remove(id, this.authorOrPower(ws, POWERS.DELETE))) {
+      const channel = Number.isInteger(id) ? this.visibleChannel(ws, id) : null;
+      if (!channel || !this.chat.remove(id, this.authorOrPower(ws, POWERS.DELETE, channel))) {
         throw new Error("Não foi possível apagar a mensagem");
       }
-      for (const [other] of this.members()) send(other, { t: "unchat", id });
+      for (const other of this.audience(channel)) send(other, { t: "unchat", id });
       return {};
     },
 
     edit: async (ws, { id, text }) => {
       if (!Number.isInteger(id)) throw new Error("Pedido inválido");
-      const done = this.chat.edit(id, text, this.authorOrPower(ws, POWERS.EDIT));
-      for (const [other] of this.members()) send(other, { t: "edit", id, ...done });
+      const channel = this.visibleChannel(ws, id);
+      if (!channel) throw new Error("Essa mensagem foi apagada");
+      const done = this.chat.edit(id, text, this.authorOrPower(ws, POWERS.EDIT, channel));
+      for (const other of this.audience(channel)) send(other, { t: "edit", id, ...done });
       return {};
     },
 
     react: async (ws, { id, emoji }) => {
       if (!Number.isInteger(id) || !isEmoji(emoji)) throw new Error("Pedido inválido");
-      const reactions = this.chat.react(id, emoji, member(ws)!.id);
-      if (!reactions) throw new Error("Essa mensagem foi apagada");
-      for (const [other] of this.members()) send(other, { t: "react", id, reactions });
+      const channel = this.visibleChannel(ws, id);
+      const reactions = channel ? this.chat.react(id, emoji, member(ws)!.id) : null;
+      if (!channel || !reactions) throw new Error("Essa mensagem foi apagada");
+      for (const other of this.audience(channel)) send(other, { t: "react", id, reactions });
       return {};
     },
 
@@ -516,8 +525,9 @@ export class Room extends DurableObject<Env> {
       return {};
     },
 
-    history: async (_ws, { channel, before }) => {
+    history: async (ws, { channel, before }) => {
       if (!isChatChannel(channel) || !Number.isInteger(before)) throw new Error("Pedido inválido");
+      if (isDm(channel) && !dmMembers(channel).includes(member(ws)!.id)) throw new Error("Essa conversa não é sua");
       return this.chat.page(channel, before);
     },
 
@@ -549,10 +559,24 @@ export class Room extends DurableObject<Env> {
   }
 
   /** Quem escreveu pode; outra pessoa só com o poder, e nunca contra um Admin sem ser Admin. */
-  private authorOrPower(ws: WebSocket, power: number) {
+  /** Numa conversa privada só o autor edita ou apaga: os poderes da moderação não valem lá. */
+  private authorOrPower(ws: WebSocket, power: number, channel: ChatChannel) {
     const me = member(ws)!.id;
     const actor = this.people.actor(me);
-    return (author: string) => author === me || may(actor, power, { admin: this.people.isAdmin(author) });
+    return (author: string) => author === me || (!isDm(channel) && may(actor, power, { admin: this.people.isAdmin(author) }));
+  }
+
+  /** Quem recebe o que acontece num canal: todo mundo, ou só as duas pessoas da conversa privada. */
+  private audience(channel: ChatChannel) {
+    const only = isDm(channel) ? dmMembers(channel) : null;
+    return this.members().filter(([, m]) => !only || only.includes(m.id)).map(([ws]) => ws);
+  }
+
+  /** Canal de uma mensagem que essa pessoa pode ver (conversa privada só para as duas), ou null. */
+  private visibleChannel(ws: WebSocket, id: number) {
+    const channel = this.chat.channelOf(id);
+    if (!channel || (isDm(channel) && !dmMembers(channel).includes(member(ws)!.id))) return null;
+    return channel;
   }
 
   private broadcastAccounts() {

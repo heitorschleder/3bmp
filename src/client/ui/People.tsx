@@ -1,5 +1,5 @@
 import {
-  CheckIcon, GavelIcon, ImageUpIcon, LockOpenIcon, KeyRoundIcon, KeyboardIcon, MicIcon, MicOffIcon, PencilIcon, PlusIcon, ShieldIcon, Trash2Icon, UserXIcon,
+  CheckIcon, GavelIcon, ImageUpIcon, LockOpenIcon, MessageCircleIcon, KeyRoundIcon, KeyboardIcon, MicIcon, MicOffIcon, PencilIcon, PlusIcon, ShieldIcon, Trash2Icon, UserXIcon,
   Volume1Icon, Volume2Icon, VolumeXIcon, XIcon,
 } from "lucide-react";
 import { useRef, useState } from "preact/hooks";
@@ -9,9 +9,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
-  NICK_MAX, PASSWORD_MIN, TAG_NAME_MAX, VOICE_CHANNELS, type Account, type Peer, type Tag, type VoiceChannel,
+  NICK_MAX, PASSWORD_MIN, TAG_NAME_MAX, VOICE_CHANNELS, dmChannel, type Account, type Peer, type Tag, type VoiceChannel,
 } from "../../shared/protocol";
 import { POWERS, POWER_LABELS, isAdminOf, may } from "../../shared/powers";
 import { avatar as pixelAvatar } from "../bitmap";
@@ -113,6 +113,14 @@ export function UserCard({ room, account: id, children, side = "right" }: {
           </div>
         </div>
         {self && <Profile room={room} />}
+        {!self && (
+          <PopoverClose asChild>
+            <Button size="sm" variant="secondary" className="justify-self-start"
+              onClick={() => room.chat.show(dmChannel(room.me.value, id))}>
+              <MessageCircleIcon />Mandar mensagem
+            </Button>
+          </PopoverClose>
+        )}
         <Tags room={room} account={id} />
         {canAdjust && peer && <VoiceVolume room={room} peer={peer} />}
         {!self && <Moderation room={room} account={account} peer={peer} />}

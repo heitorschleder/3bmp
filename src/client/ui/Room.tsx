@@ -2,7 +2,7 @@ import { ActivityIcon, HashIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, Log
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { TEXT_CHANNEL, type ChatChannel } from "../../shared/protocol";
+import { TEXT_CHANNEL, isDm, type ChatChannel } from "../../shared/protocol";
 import { POWERS, may } from "../../shared/powers";
 import { AccountsDialog } from "./Accounts";
 import { AppInvite } from "./AppInvite";
@@ -132,7 +132,7 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
     if (!mention) return;
     room.mention.value = null;
     const who = room.accountOf(mention.author)?.nick ?? mention.nick;
-    toast(`${who} marcou você em ${channelLabel(mention.channel)}`, {
+    toast(isDm(mention.channel) ? `Mensagem privada de ${who}` : `${who} marcou você em ${channelLabel(mention.channel, room)}`, {
       description: short(room.readable(mention.text)) || "Enviou um arquivo",
       id: `marcacao-${mention.id}`, duration: 15_000,
       action: { label: "Ver", onClick: () => room.chat.show(mention.channel) },
@@ -197,7 +197,7 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
             <MonitorIcon />Telas <span class="tabular-nums text-muted-foreground">({tiles})</span>
           </CenterTab>
           <CenterTab selected={chatShown} onSelect={() => setView("chat")}>
-            <HashIcon />{channelLabel(chatChannel)}
+            <HashIcon />{channelLabel(chatChannel, room)}
           </CenterTab>
         </div>
       )}

@@ -40,4 +40,6 @@ function PopoverContent({
   )
 }
 
-export { Popover, PopoverTrigger, PopoverContent }
+const PopoverClose = PopoverPrimitive.Close
+
+export { Popover, PopoverTrigger, PopoverContent, PopoverClose }

@@ -33,8 +33,22 @@ export interface VoiceInfo {
  */
 export const TEXT_CHANNEL = "bate-papo";
 export const CHAT_CHANNELS = [TEXT_CHANNEL, ...VOICE_CHANNELS] as const;
-export type ChatChannel = (typeof CHAT_CHANNELS)[number];
-export const isChatChannel = (v: unknown): v is ChatChannel => CHAT_CHANNELS.includes(v as ChatChannel);
+/** Conversa privada entre duas contas: `dm:<id menor>:<id maior>`. Só as duas recebem. */
+export type DmChannel = `dm:${string}:${string}`;
+export type ChatChannel = (typeof CHAT_CHANNELS)[number] | DmChannel;
+const DM = /^dm:([a-f0-9]{12}):([a-f0-9]{12})$/;
+export const isDm = (v: unknown): v is DmChannel => {
+  const m = typeof v === "string" ? v.match(DM) : null;
+  return !!m && m[1]! < m[2]!;
+};
+export const isChatChannel = (v: unknown): v is ChatChannel =>
+  CHAT_CHANNELS.includes(v as (typeof CHAT_CHANNELS)[number]) || isDm(v);
+/** O canal da conversa privada entre duas contas. */
+export const dmChannel = (a: string, b: string): DmChannel => (a < b ? `dm:${a}:${b}` : `dm:${b}:${a}`);
+/** As duas contas de uma conversa privada. */
+export const dmMembers = (c: DmChannel) => c.slice(3).split(":") as [string, string];
+/** Com quem `me` conversa nesse canal privado. */
+export const dmOther = (c: DmChannel, me: string) => dmMembers(c).find((id) => id !== me) ?? me;
 
 export const CHAT_TEXT_MAX = 2000;
 /** Tamanho máximo de um arquivo enviado no chat. */

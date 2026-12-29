@@ -3,7 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Avatar, TagDots, UserCard, VoiceSettings, targetOf } from "./People";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { JAIL, TEXT_CHANNEL, VOICE_CHANNELS, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
+import { JAIL, TEXT_CHANNEL, VOICE_CHANNELS, dmOther, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
 import { POWERS, may, roleColor } from "../../shared/powers";
 import { signal } from "@preact/signals";
 import { toast } from "sonner";
@@ -34,6 +34,7 @@ export function VoicePanel({ room }: { room: RoomClient }) {
           </button>
         </li>
       </ul>
+      <DirectMessages room={room} />
       <h2 class="px-3 pt-2 pb-1 text-sm font-medium text-muted-foreground">Canais de voz</h2>
       <ul class="px-2 pb-2">
         {VOICE_CHANNELS.map((channel) => (
@@ -207,10 +208,45 @@ function Jail({ room }: { room: RoomClient }) {
   );
 }
 
+/** Conversas privadas, a mais recente primeiro. Começa uma pelo cartão da pessoa (Mandar mensagem). */
+function DirectMessages({ room }: { room: RoomClient }) {
+  const dms = room.chat.dms.value;
+  if (!dms.length) return null;
+  const me = room.me.value;
+  const online = new Set(room.peers.value.map((p) => p.id));
+  return (
+    <>
+      <h2 class="px-3 pt-2 pb-1 text-sm font-medium text-muted-foreground">Mensagens privadas</h2>
+      <ul class="px-2 pb-1" aria-label="Mensagens privadas">
+        {dms.map((c) => {
+          const other = dmOther(c, me);
+          const account = room.accountOf(other);
+          const nick = account?.nick ?? "Conta removida";
+          const open = room.chat.open.value === c;
+          return (
+            <li key={c} class="grid">
+              <button type="button" aria-current={open ? "true" : undefined} title={`Conversa com ${nick}`}
+                onClick={() => room.chat.show(open ? null : c)}
+                class="flex items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent aria-[current]:bg-accent aria-[current]:font-medium">
+                <span class="relative shrink-0">
+                  <Avatar room={room} nick={nick} avatar={account?.avatar ?? null} className={`size-6 ${online.has(other) ? "" : "grayscale"}`} />
+                  {online.has(other) && <span aria-hidden class="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-card" />}
+                </span>
+                <span class="truncate" style={nameStyle(room, other)}>{nick}</span>
+                <Unread count={room.chat.unread.value[c]} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
 /** Abre o chat de um canal de voz, com o número de mensagens não lidas. */
 function ChatButton({ room, channel }: { room: RoomClient; channel: ChatChannel }) {
   const open = room.chat.open.value === channel;
-  const unread = room.chat.unread.value[channel];
+  const unread = room.chat.unread.value[channel] ?? 0;
   const label = `Chat de ${channel}${unread ? `, ${unread} ${unread === 1 ? "mensagem nova" : "mensagens novas"}` : ""}`;
   return (
     <button type="button" aria-label={label} title={`Chat de ${channel}`} aria-pressed={open}
@@ -226,7 +262,7 @@ function ChatButton({ room, channel }: { room: RoomClient; channel: ChatChannel 
   );
 }
 
-export function Unread({ count }: { count: number }) {
+export function Unread({ count = 0 }: { count?: number }) {
   if (!count) return null;
   return (
     <span class="ml-auto min-w-5 rounded-full bg-destructive px-1.5 text-center text-xs leading-5 font-medium text-white tabular-nums">

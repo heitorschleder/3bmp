@@ -459,6 +459,29 @@ try {
   await ana.getByRole("button", { name: "Fechar o chat" }).click();
   await said(beto).filter({ hasText: "bora jogar @Ana agora?" }).getByRole("button", { name: "@Ana" }).waitFor();
   console.log("  ok  marcação com autocompletar: Ana ouve o som e vê o aviso, e a mensagem mostra @Ana");
+  // Mensagem privada: Ana manda para Beto pelo cartão dele; só os dois recebem.
+  await ana.getByRole("complementary", { name: "Membros" }).getByRole("button", { name: /^Beto/ }).first().click();
+  await ana.getByRole("dialog", { name: "Cartão de Beto" }).getByRole("button", { name: "Mandar mensagem" }).click();
+  await ana.getByLabel("Mensagem para conversa com Beto").fill("só pra você: amanhã às 20h");
+  await ana.getByLabel("Mensagem para conversa com Beto").press("Enter");
+  const dmToast = beto.locator("[data-sonner-toast]").filter({ hasText: "Mensagem privada de Ana" });
+  await dmToast.waitFor({ state: "attached" });
+  await until("Beto ouve o som da mensagem privada", () => chimes(beto), (c) => c.includes("mention"));
+  const betoDms = beto.getByRole("list", { name: "Mensagens privadas" });
+  await betoDms.getByRole("button", { name: /Ana.*1 mensagem nova/ }).waitFor();
+  await caio.getByRole("button", { name: /^bate-papo/ }).waitFor();
+  assert.equal(await caio.getByRole("list", { name: "Mensagens privadas" }).count(), 0, "Caio não vê a conversa");
+  assert.equal(await caio.getByText("amanhã às 20h").count(), 0);
+  await betoDms.getByRole("button", { name: /^Ana/ }).click();
+  await said(beto).filter({ hasText: "só pra você: amanhã às 20h" }).waitFor();
+  await beto.getByText("só vocês dois veem").waitFor();
+  await beto.getByLabel("Mensagem para conversa com Ana").fill("fechado");
+  await beto.getByLabel("Mensagem para conversa com Ana").press("Enter");
+  await said(ana).filter({ hasText: "fechado" }).waitFor();
+  if (shots) await beto.screenshot({ path: `${shots}/9b-privada.png` });
+  await beto.getByRole("button", { name: /^bate-papo/ }).click();
+  await ana.getByRole("button", { name: "Fechar o chat" }).click();
+  console.log("  ok  mensagem privada: só Ana e Beto recebem, com som e aviso para quem não está na conversa");
   // Foto grande: vai reduzida e em WebP.
   const photo = await caio.evaluate(async () => {
     const c = new OffscreenCanvas(3000, 2000);
@@ -610,7 +633,8 @@ try {
   console.log("Cargos e moderação");
   const cardOf = (page: Page, nick: string) => page.getByRole("dialog", { name: `Cartão de ${nick}` });
   const openCard = async (page: Page, nick: string) => {
-    await page.locator("aside").getByRole("button", { name: new RegExp(`^${nick}`) }).first().click();
+    // Fora da lista de mensagens privadas, onde clicar abre a conversa em vez do cartão.
+    await page.locator("aside ul:not([aria-label='Mensagens privadas'])").getByRole("button", { name: new RegExp(`^${nick}`) }).first().click();
     return cardOf(page, nick);
   };
   // Ana cria o cargo Moderador (silenciar) e dá a Beto.

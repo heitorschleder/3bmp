@@ -1,7 +1,7 @@
 import { batch, computed, signal, type ReadonlySignal } from "@preact/signals";
 import {
   CLOSE_FULL, CLOSE_KICKED, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT,
-  TEXT_CHANNEL, type Account, type Banner, type ChatMessage, type IceServer, type Layer, type Peer, type ServerMessage, type Tag, type UsageStatus,
+  TEXT_CHANNEL, isDm, type Account, type Banner, type ChatMessage, type IceServer, type Layer, type Peer, type ServerMessage, type Tag, type UsageStatus,
 } from "../shared/protocol";
 import { actorOf } from "../shared/powers";
 import { findMentions } from "../shared/mentions";
@@ -213,14 +213,16 @@ export class RoomClient {
 
   /** Alguém marcou você: som próprio, aviso na tela e, com a janela fora de foco, notificação do sistema. */
   private mentioned(m: ChatMessage) {
-    ping();
     const looking = this.chat.open.value === m.channel && document.hasFocus();
+    // Conversa privada aberta e à vista: a mensagem já está na tela, sem som nem aviso.
+    if (looking && isDm(m.channel)) return;
+    ping();
     if (!looking) this.mention.value = m;
     if (document.hasFocus() || typeof Notification === "undefined" || Notification.permission !== "granted") return;
     const who = this.accountOf(m.author)?.nick ?? m.nick;
     const where = m.channel === TEXT_CHANNEL ? `#${m.channel}` : `chat de ${m.channel}`;
     try {
-      const n = new Notification(`${who} marcou você em ${where}`, {
+      const n = new Notification(isDm(m.channel) ? `Mensagem privada de ${who}` : `${who} marcou você em ${where}`, {
         body: this.readable(m.text) || "Enviou um arquivo", icon: "/icon-64.png", tag: `marcacao-${m.id}`,
       });
       n.onclick = () => {

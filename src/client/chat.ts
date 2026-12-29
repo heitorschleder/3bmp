@@ -1,6 +1,6 @@
 import { batch, computed, signal } from "@preact/signals";
 import {
-  CHAT_CHANNELS, FILE_MAX, isFileType,
+  CHAT_CHANNELS, FILE_MAX, isChatChannel, isDm, isFileType, type DmChannel,
   type ChatChannel, type ChatMessage, type FileType, type ServerMessage,
 } from "../shared/protocol";
 import { findMentions } from "../shared/mentions";
@@ -22,8 +22,10 @@ const MAX_SIDE = 2560;
 /** Fotos maiores que isso são recomprimidas mesmo sem passar do tamanho. */
 const RECOMPRESS_OVER = 1.5 * 1024 * 1024;
 
-type ByChannel<T> = Record<ChatChannel, T>;
+/** Por canal. As conversas privadas entram quando aparecem, então qualquer canal pode faltar. */
+type ByChannel<T> = Partial<Record<ChatChannel, T>>;
 const empty = <T,>(make: () => T) => Object.fromEntries(CHAT_CHANNELS.map((c) => [c, make()])) as ByChannel<T>;
+const channels = <T,>(by: ByChannel<T>) => Object.keys(by) as ChatChannel[];
 
 /** O chat da sala: mensagens de cada canal, o que falta ler e o envio de arquivos. */
 export class ChatClient {
@@ -38,11 +40,22 @@ export class ChatClient {
     const me = this.deps.me();
     const read = this.read.value;
     const all = this.messages.value;
-    return Object.fromEntries(CHAT_CHANNELS.map((c) => [
-      c, all[c].filter((m) => m.id > read[c] && m.author !== me).length,
+    return Object.fromEntries(channels(all).map((c) => [
+      c, (all[c] ?? []).filter((m) => m.id > (read[c] ?? 0) && m.author !== me).length,
     ])) as ByChannel<number>;
   });
-  readonly totalUnread = computed(() => Object.values(this.unread.value).reduce((a, b) => a + b, 0));
+  /** Conversa privada aberta agora sem nenhuma mensagem ainda, para aparecer na lista. */
+  private readonly started = signal<DmChannel | null>(null);
+  /** Conversas privadas, a mais recente primeiro. */
+  readonly dms = computed(() => {
+    const all = this.messages.value;
+    const list = channels(all).filter(isDm).filter((c) => all[c]?.length);
+    const started = this.started.value;
+    if (started && !list.includes(started)) list.push(started);
+    const last = (c: DmChannel) => all[c]?.at(-1)?.id ?? Number.MAX_SAFE_INTEGER;
+    return list.sort((a, b) => last(b) - last(a));
+  });
+  readonly totalUnread = computed(() => Object.values(this.unread.value).reduce((a: number, b) => a + (b ?? 0), 0));
 
   private readKey: string;
 
@@ -60,8 +73,8 @@ export class ChatClient {
       // Valor salvo estragado: começa do zero.
     }
     const last = localStorage.getItem("chatOpen");
-    if (last && matchMedia("(min-width: 80rem)").matches && CHAT_CHANNELS.includes(last as ChatChannel)) {
-      this.open.value = last as ChatChannel;
+    if (last && matchMedia("(min-width: 80rem)").matches && isChatChannel(last) && !isDm(last)) {
+      this.open.value = last;
     }
   }
 
@@ -71,15 +84,15 @@ export class ChatClient {
         ? (m: ChatMessage) => ({ ...m, reactions: msg.reactions })
         : (m: ChatMessage) => ({ ...m, text: msg.text, edited: msg.edited });
       const next = { ...this.messages.value };
-      for (const c of CHAT_CHANNELS) {
-        if (next[c].some((m) => m.id === msg.id)) next[c] = next[c].map((m) => (m.id === msg.id ? change(m) : m));
+      for (const c of channels(next)) {
+        if (next[c]!.some((m) => m.id === msg.id)) next[c] = next[c]!.map((m) => (m.id === msg.id ? change(m) : m));
       }
       this.messages.value = next;
       return;
     }
     if (msg.t === "unchat") {
       const next = { ...this.messages.value };
-      for (const c of CHAT_CHANNELS) next[c] = next[c].filter((m) => m.id !== msg.id);
+      for (const c of channels(next)) next[c] = next[c]!.filter((m) => m.id !== msg.id);
       this.messages.value = next;
       return;
     }
@@ -87,8 +100,9 @@ export class ChatClient {
       const next = msg.replace ? empty<ChatMessage[]>(() => []) : { ...this.messages.value };
       const fresh: ChatMessage[] = [];
       for (const m of msg.messages) {
-        const list = next[m.channel];
-        if (!list || list.some((x) => x.id === m.id)) continue;
+        if (!isChatChannel(m.channel)) continue;
+        const list = next[m.channel] ?? [];
+        if (list.some((x) => x.id === m.id)) continue;
         next[m.channel] = [...list, m];
         fresh.push(m);
       }
@@ -98,7 +112,10 @@ export class ChatClient {
       const open = this.open.value;
       if (open && !document.hidden) this.markRead(open);
       // A carga inicial (replace) é histórico: só mensagem nova chama a pessoa.
-      if (!msg.replace) for (const m of fresh) if (this.mentionsMe(m)) this.deps.onMention?.(m);
+      // Mensagem privada de outra pessoa também chama, como uma marcação.
+      if (!msg.replace) {
+        for (const m of fresh) if (this.mentionsMe(m) || (isDm(m.channel) && m.author !== this.deps.me())) this.deps.onMention?.(m);
+      }
     });
   }
 
@@ -110,9 +127,10 @@ export class ChatClient {
 
   show(channel: ChatChannel | null) {
     this.open.value = channel;
+    if (channel && isDm(channel)) this.started.value = channel;
     if (channel) {
       localStorage.setItem("chatOpen", channel);
-      localStorage.setItem("chatLast", channel);
+      if (!isDm(channel)) localStorage.setItem("chatLast", channel);
       this.markRead(channel);
     } else {
       localStorage.removeItem("chatOpen");
@@ -120,20 +138,20 @@ export class ChatClient {
   }
 
   markRead(channel: ChatChannel) {
-    const last = this.messages.value[channel].at(-1)?.id ?? 0;
-    if (last <= this.read.value[channel]) return;
+    const last = this.messages.value[channel]?.at(-1)?.id ?? 0;
+    if (last <= (this.read.value[channel] ?? 0)) return;
     this.read.value = { ...this.read.value, [channel]: last };
     localStorage.setItem(this.readKey, JSON.stringify(this.read.value));
   }
 
   async older(channel: ChatChannel) {
-    const before = this.messages.value[channel][0]?.id ?? Number.MAX_SAFE_INTEGER;
+    const before = this.messages.value[channel]?.[0]?.id ?? Number.MAX_SAFE_INTEGER;
     const { messages, more } = await this.deps.request("history", { channel, before });
-    const known = new Set(this.messages.value[channel].map((m) => m.id));
+    const known = new Set((this.messages.value[channel] ?? []).map((m) => m.id));
     batch(() => {
       this.messages.value = {
         ...this.messages.value,
-        [channel]: [...messages.filter((m) => !known.has(m.id)), ...this.messages.value[channel]],
+        [channel]: [...messages.filter((m) => !known.has(m.id)), ...(this.messages.value[channel] ?? [])],
       };
       const next = new Set(this.more.value);
       if (more) next.add(channel);

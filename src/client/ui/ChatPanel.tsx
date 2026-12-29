@@ -1,8 +1,8 @@
-import { HashIcon, ImagePlusIcon, SmileIcon, LoaderCircleIcon, PencilIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { HashIcon, ImagePlusIcon, LockIcon, SmileIcon, LoaderCircleIcon, PencilIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CHAT_TEXT_MAX, FILE_TYPES, TEXT_CHANNEL, type ChatChannel, type ChatMessage } from "../../shared/protocol";
+import { CHAT_TEXT_MAX, FILE_TYPES, TEXT_CHANNEL, dmOther, isDm, type ChatChannel, type ChatMessage } from "../../shared/protocol";
 import { POWERS, isAdminOf, may } from "../../shared/powers";
 import { findMentions, typingMention } from "../../shared/mentions";
 import { Avatar, UserCard } from "./People";
@@ -13,12 +13,13 @@ import type { RoomClient } from "../room";
 /** Mensagens seguidas da mesma pessoa, com menos que isso entre elas, ficam no mesmo bloco. */
 const GROUP_MS = 5 * 60 * 1000;
 
-export const channelLabel = (c: ChatChannel) => (c === TEXT_CHANNEL ? c : `chat de ${c}`);
+export const channelLabel = (c: ChatChannel, room: RoomClient) =>
+  isDm(c) ? `conversa com ${room.accountOf(dmOther(c, room.me.value))?.nick ?? "alguém"}` : c === TEXT_CHANNEL ? c : `chat de ${c}`;
 
 /** Painel de um canal de texto. No celular cobre a tela; no computador fica à direita das telas. */
 export function ChatPanel({ room, channel }: { room: RoomClient; channel: ChatChannel }) {
   const chat = room.chat;
-  const messages = chat.messages.value[channel];
+  const messages = chat.messages.value[channel] ?? [];
   const me = room.me.value;
   const list = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -46,7 +47,7 @@ export function ChatPanel({ room, channel }: { room: RoomClient; channel: ChatCh
   };
 
   return (
-    <section aria-label={channelLabel(channel)}
+    <section aria-label={channelLabel(channel, room)}
       class="relative flex min-h-0 flex-1 flex-col bg-card max-md:fixed max-md:inset-0 max-md:z-40"
       onDragOver={(e) => {
         if (!e.dataTransfer?.types.includes("Files")) return;
@@ -63,8 +64,12 @@ export function ChatPanel({ room, channel }: { room: RoomClient; channel: ChatCh
         if (file) composer.current?.attach(file);
       }}>
       <header class="flex items-center gap-2 border-b px-3 py-2">
-        <HashIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <h2 class="min-w-0 flex-1 truncate font-medium">{channelLabel(channel)}</h2>
+        {isDm(channel) ? <LockIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          : <HashIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
+        <h2 class="min-w-0 flex-1 truncate font-medium">
+          {channelLabel(channel, room)}
+          {isDm(channel) && <span class="ml-2 text-xs font-normal text-muted-foreground">só vocês dois veem</span>}
+        </h2>
         <Button variant="ghost" size="icon" aria-label="Fechar o chat" title="Fechar o chat" onClick={() => chat.show(null)}>
           <XIcon />
         </Button>
@@ -115,8 +120,9 @@ function Message({ message: m, grouped, mine, room }: { message: ChatMessage; gr
   const avatar = author ? author.avatar : m.avatar;
   const { tags, assigned } = room.tags.value;
   const target = { admin: isAdminOf(tags, assigned, m.author) };
-  const canEdit = mine || may(room.actor.value, POWERS.EDIT, target);
-  const canDelete = mine || may(room.actor.value, POWERS.DELETE, target);
+  // Numa conversa privada só o autor edita ou apaga: a moderação não entra lá.
+  const canEdit = mine || (!isDm(m.channel) && may(room.actor.value, POWERS.EDIT, target));
+  const canDelete = mine || (!isDm(m.channel) && may(room.actor.value, POWERS.DELETE, target));
   const forMe = chat.mentionsMe(m);
   const remove = async () => {
     if (!confirm("Apagar esta mensagem para todos?")) return;
@@ -476,7 +482,7 @@ function Composer({ handle, room, channel, disabled, onSent }: {
           {busy === "preparing" ? <LoaderCircleIcon className="animate-spin" /> : <ImagePlusIcon />}
         </Button>
         <textarea ref={input} rows={1} maxLength={CHAT_TEXT_MAX} value={text}
-          aria-label={`Mensagem para ${channelLabel(channel)}`} placeholder={`Mensagem para ${channelLabel(channel)}`}
+          aria-label={`Mensagem para ${channelLabel(channel, room)}`} placeholder={`Mensagem para ${channelLabel(channel, room)}`}
           class="field-sizing-content max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-sm outline-none placeholder:text-muted-foreground"
           {...({ role: "combobox" } as object)} aria-autocomplete="list" aria-expanded={options.length > 0}
           aria-controls={options.length ? listId : undefined}
