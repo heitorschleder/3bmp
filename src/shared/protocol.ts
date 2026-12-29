@@ -11,6 +11,9 @@ export interface ShareInfo {
   light: boolean;
 }
 
+/** Nome da sala da prisão, que fica embaixo dos canais de voz. */
+export const JAIL = "Prisão";
+
 /** Canais de voz de toda sala. */
 export const VOICE_CHANNELS = ["Geral", "Partida", "Conversa"] as const;
 export type VoiceChannel = (typeof VOICE_CHANNELS)[number];
@@ -102,6 +105,10 @@ export interface Account {
   avatar: string | null;
   /** Silenciada pela moderação: ninguém ouve o microfone dela. */
   silenced: boolean;
+  /** Na prisão: sem canal de voz e sem começar a compartilhar a tela (quem já compartilhava continua). */
+  jailed: boolean;
+  /** Quantas vezes já foi mandada para a prisão. */
+  jailCount: number;
 }
 export const USERNAME = /^[a-z0-9_.-]{3,20}$/;
 export const PASSWORD_MIN = 8;
@@ -179,6 +186,8 @@ export interface Requests {
   /** Moderação. */
   kick: { in: { account: string }; out: {} };
   move: { in: { account: string; channel: VoiceChannel | null }; out: {} };
+  /** Manda para a prisão (on) ou solta. Usa o poder Mover pessoas. */
+  jail: { in: { account: string; on: boolean }; out: {} };
   silence: { in: { account: string; on: boolean }; out: {} };
   resetPassword: { in: { account: string }; out: { password: string } };
   removeAccount: { in: { account: string }; out: {} };
@@ -210,7 +219,7 @@ export type ServerMessage =
   | { t: "unchat"; id: number }
   | { t: "edit"; id: number; text: string; edited: number }
   /** A moderação mudou você de canal de voz (null: tirou do canal). */
-  | { t: "moved"; channel: VoiceChannel | null }
+  | { t: "moved"; channel: VoiceChannel | null; jail?: boolean }
   | { t: "react"; id: number; reactions: Reaction[] }
   /** Tags da sala e de quem é cada uma (chave: id da conta). */
   | { t: "tags"; tags: Tag[]; assigned: Record<string, number[]> }

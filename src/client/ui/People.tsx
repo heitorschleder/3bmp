@@ -1,5 +1,5 @@
 import {
-  CheckIcon, ImageUpIcon, KeyRoundIcon, KeyboardIcon, MicIcon, MicOffIcon, PencilIcon, PlusIcon, ShieldIcon, Trash2Icon, UserXIcon,
+  CheckIcon, GavelIcon, ImageUpIcon, LockOpenIcon, KeyRoundIcon, KeyboardIcon, MicIcon, MicOffIcon, PencilIcon, PlusIcon, ShieldIcon, Trash2Icon, UserXIcon,
   Volume1Icon, Volume2Icon, VolumeXIcon, XIcon,
 } from "lucide-react";
 import { useRef, useState } from "preact/hooks";
@@ -94,7 +94,7 @@ export function UserCard({ room, account: id, children, side = "right" }: {
   const peer = room.peers.value.find((p) => p.id === id) ?? null;
   const self = id === room.me.value;
   const canAdjust = !self && !!peer?.voice && room.voice.channel.value === peer.voice.channel;
-  const where = !peer ? "Fora da sala" : peer.voice ? `No canal ${peer.voice.channel}` : peer.share ? "Compartilhando a tela" : "Na sala";
+  const where = !peer ? "Fora da sala" : account.jailed ? "Na prisão" : peer.voice ? `No canal ${peer.voice.channel}` : peer.share ? "Compartilhando a tela" : "Na sala";
   return (
     <Popover>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
@@ -105,6 +105,11 @@ export function UserCard({ room, account: id, children, side = "right" }: {
             <p class="truncate font-medium">{account.nick}{self && <span class="font-normal text-muted-foreground"> (você)</span>}</p>
             <p class="truncate text-xs text-muted-foreground">@{account.username} · {where}</p>
             {account.silenced && <p class="text-xs text-destructive">Silenciado pela moderação</p>}
+            {account.jailCount > 0 && (
+              <p class="text-xs text-muted-foreground">
+                Foi para a prisão <b class="text-foreground tabular-nums">{account.jailCount}</b> {account.jailCount === 1 ? "vez" : "vezes"}
+              </p>
+            )}
           </div>
         </div>
         {self && <Profile room={room} />}
@@ -341,9 +346,10 @@ function Moderation({ room, account, peer }: { room: RoomClient; account: Accoun
   };
   const move = can(POWERS.MOVE) && !!peer?.voice;
   const silence = can(POWERS.SILENCE);
+  const jail = can(POWERS.MOVE);
   const kick = can(POWERS.KICK) && !!peer;
   const accounts = can(POWERS.ACCOUNTS);
-  if (!move && !silence && !kick && !accounts) return null;
+  if (!move && !silence && !jail && !kick && !accounts) return null;
   return (
     <section class="grid gap-2 border-t pt-3" aria-label="Moderação">
       <h3 class="text-xs text-muted-foreground">Moderação</h3>
@@ -365,6 +371,13 @@ function Moderation({ room, account, peer }: { room: RoomClient; account: Accoun
         </NativeSelect>
       )}
       <div class="flex flex-wrap gap-2">
+        {jail && (
+          <Button size="sm" variant="secondary"
+            onClick={() => void act(() => room.request("jail", { account: account.id, on: !account.jailed }),
+              account.jailed ? `${account.nick} saiu da prisão` : `${account.nick} foi para a prisão`)}>
+            {account.jailed ? <><LockOpenIcon />Soltar da prisão</> : <><GavelIcon />Mandar para a prisão</>}
+          </Button>
+        )}
         {silence && (
           <Button size="sm" variant="secondary"
             onClick={() => void act(() => room.request("silence", { account: account.id, on: !account.silenced }),

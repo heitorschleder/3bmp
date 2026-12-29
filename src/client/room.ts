@@ -86,6 +86,7 @@ export class RoomClient {
       me: () => this.me.value,
       peers: () => this.peers.value,
       silenced: () => this.account.value.silenced,
+      jailed: () => this.account.value.jailed,
       notice: (text) => (this.notice.value = text),
     });
     document.addEventListener("visibilitychange", this.visibility);
@@ -111,6 +112,7 @@ export class RoomClient {
 
   async share(settings: Settings) {
     if (this.sharing.value !== "off") return;
+    if (this.account.value.jailed) return void (this.notice.value = "Na prisão não dá para compartilhar a tela.");
     this.sharing.value = "starting";
     this.notice.value = "";
     const started = performance.now();
@@ -338,7 +340,8 @@ export class RoomClient {
       this.voice.reconcile();
     } else if (msg.t === "moved") {
       this.voice.movedTo(msg.channel);
-      this.notice.value = msg.channel ? "" : "Você foi tirado do canal de voz.";
+      this.notice.value = msg.jail ? "Você foi mandado para a prisão: lá não tem canal de voz nem como começar a compartilhar a tela."
+        : msg.channel ? "" : "Você foi tirado do canal de voz.";
     } else if (msg.t === "tags") {
       this.tags.value = { tags: msg.tags, assigned: msg.assigned };
     } else if (msg.t === "banner") {

@@ -228,6 +228,8 @@ export class Room extends DurableObject<Env> {
   private handlers: { [K in Op]: (ws: WebSocket, args: Requests[K]["in"]) => Promise<Requests[K]["out"]> } = {
     publish: async (ws, { sdp, video, audio, light }) => {
       if (!str(sdp) || !str(video) || (audio !== null && !str(audio))) throw new Error("Pedido inválido");
+      // Na prisão não se começa a compartilhar; quem já compartilhava segue (e pode republicar, como ao trocar a tela).
+      if (this.accounts.get(member(ws)!.id)?.jailed && !member(ws)!.share) throw new Error("Na prisão não dá para compartilhar a tela");
       await this.withinLimit();
       const tracks = [{ mid: video, trackName: "video" }];
       if (audio !== null) tracks.push({ mid: audio, trackName: "audio" });
@@ -295,6 +297,7 @@ export class Room extends DurableObject<Env> {
 
     voiceJoin: async (ws, { channel, sdp, mid }) => {
       if (!isVoiceChannel(channel) || !str(sdp) || !str(mid)) throw new Error("Pedido inválido");
+      if (this.accounts.get(member(ws)!.id)?.jailed) throw new Error("Na prisão não tem canal de voz");
       await this.withinLimit();
       const res = await this.sfu.publish(sdp, [{ mid, trackName: "voice" }]);
       update(ws, (m) => {
@@ -459,6 +462,23 @@ export class Room extends DurableObject<Env> {
         else if (m.voice) m.voice.channel = channel;
       });
       send(target[0], { t: "moved", channel });
+      this.broadcast();
+      return {};
+    },
+
+    jail: async (ws, { account, on }) => {
+      this.check(ws, POWERS.MOVE, account);
+      if (account === member(ws)!.id) throw new Error("Você não pode mandar a si mesmo para a prisão");
+      this.accounts.setJailed(account, on === true);
+      if (on === true) {
+        // Sai da voz; a tela, se estiver compartilhando, continua.
+        for (const [target, m] of this.members()) {
+          if (m.id !== account) continue;
+          if (m.voice) update(target, (t) => { t.voice = null; });
+          send(target, { t: "moved", channel: null, jail: true });
+        }
+      }
+      this.broadcastAccounts();
       this.broadcast();
       return {};
     },

@@ -1,5 +1,5 @@
 import { Avatar, TagDots, UserCard } from "./People";
-import { ScreenButton, nameStyle } from "./VoicePanel";
+import { JailCount, ScreenButton, nameStyle } from "./VoicePanel";
 import { topRole } from "../../shared/powers";
 import type { Account, Peer, Tag } from "../../shared/protocol";
 import type { RoomClient } from "../room";
@@ -48,7 +48,8 @@ export function MemberList({ room, side = "left" }: { room: RoomClient; side?: "
 
 function Member({ room, account, peer, side }: Row & { room: RoomClient; side: "left" | "right" }) {
   const self = account.id === room.me.value;
-  const where = !peer ? null : peer.share ? "Compartilhando a tela" : peer.voice ? `Em ${peer.voice.channel}` : "Na sala";
+  const where = !peer ? null : account.jailed ? (peer.share ? "Na prisão, compartilhando a tela" : "Na prisão")
+    : peer.share ? "Compartilhando a tela" : peer.voice ? `Em ${peer.voice.channel}` : "Na sala";
   return (
     <li class="flex items-center gap-0.5" data-status={peer ? "online" : "offline"}>
       <UserCard room={room} account={account.id} side={side}>
@@ -62,6 +63,7 @@ function Member({ room, account, peer, side }: Row & { room: RoomClient; side: "
             <span class="flex min-w-0 items-center gap-1.5 text-sm">
               <span class="truncate" style={nameStyle(room, account.id)}>{account.nick}{self && " (você)"}</span>
               <TagDots room={room} account={account.id} />
+              <JailCount room={room} account={account.id} />
             </span>
             {where && <span class="truncate text-xs text-muted-foreground">{where}</span>}
           </span>

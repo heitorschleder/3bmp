@@ -17,7 +17,7 @@ export const ALL_POWERS = 255;
 export const POWER_LABELS: [bit: number, label: string, description: string][] = [
   [POWERS.ROLES, "Gerenciar cargos", "Criar, editar e apagar cargos, e dar ou tirar cargos"],
   [POWERS.KICK, "Tirar da sala", "Derrubar alguém da sala e encerrar o login dela"],
-  [POWERS.MOVE, "Mover pessoas", "Mudar alguém de canal de voz, pelo cartão ou arrastando"],
+  [POWERS.MOVE, "Mover pessoas", "Mudar alguém de canal de voz, pelo cartão ou arrastando, e mandar para a Prisão"],
   [POWERS.SILENCE, "Silenciar", "Silenciar o microfone de alguém para todos"],
   [POWERS.EDIT, "Editar mensagens", "Editar mensagens de outras pessoas"],
   [POWERS.DELETE, "Apagar mensagens", "Apagar mensagens de outras pessoas"],

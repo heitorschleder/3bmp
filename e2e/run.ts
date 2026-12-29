@@ -672,6 +672,35 @@ try {
   await caio.getByText("Conectado em Conversa").waitFor();
   await until("Beto vê Caio em Conversa", () => inChannel(beto, "Conversa"), (l) => l.some((t) => t.includes("Caio")));
   console.log("  ok  Admin arrasta Caio para outro canal; quem não tem o poder não arrasta");
+
+  // Prisão: Caio compartilha a tela e Ana o arrasta para a Prisão. Sai da voz, a tela continua.
+  await caio.getByRole("button", { name: "Compartilhar tela" }).click();
+  await caio.getByRole("button", { name: "Escolher tela" }).click();
+  await caio.getByText("Você está compartilhando").waitFor({ timeout: 20_000 });
+  await caioIn(ana, "Conversa").dragTo(ana.getByRole("listitem", { name: "Prisão", exact: true }));
+  await caio.getByText("Você foi mandado para a prisão").waitFor();
+  await caio.getByText("Conectado em Conversa").waitFor({ state: "detached" });
+  const prisoners = (page: Page) => page.getByRole("list", { name: "Na Prisão" }).getByRole("listitem");
+  await prisoners(beto).filter({ hasText: "Caio" }).waitFor();
+  assert.match((await prisoners(beto).first().textContent()) ?? "", /Foi para a prisão 1 vez/);
+  assert.equal(await caio.getByRole("button", { name: "Parar de compartilhar" }).count(), 1, "a tela de Caio continua");
+  await beto.getByRole("button", { name: "Assistir a tela de Caio" }).first().waitFor({ state: "attached" });
+  // Na prisão, Caio não entra em canal de voz nem começa outra transmissão.
+  await caio.getByRole("button", { name: /^Geral/ }).click();
+  await caio.getByText("Você está na prisão: lá não tem canal de voz").waitFor();
+  await caio.getByRole("button", { name: "Parar de compartilhar" }).click();
+  assert.equal(await caio.getByRole("button", { name: "Compartilhar tela" }).isDisabled(), true, "na prisão não começa a compartilhar");
+  assert.equal(await prisoners(beto).first().getAttribute("draggable"), "false", "Beto (sem Mover pessoas) não solta");
+  if (shots) await ana.screenshot({ path: `${shots}/16b-prisao.png` });
+  // Ana arrasta Caio da Prisão para Geral: ele é solto e pode entrar na voz; a conta de idas fica.
+  await prisoners(ana).filter({ hasText: "Caio" }).dragTo(ana.getByRole("button", { name: /^Geral/ }));
+  await prisoners(caio).first().waitFor({ state: "detached" });
+  assert.equal(await caio.getByRole("button", { name: "Compartilhar tela" }).isDisabled(), false);
+  await caio.getByRole("button", { name: /^Geral/ }).click();
+  await caio.getByText("Conectado em Geral").waitFor();
+  await (await openCard(beto, "Caio")).getByText("Foi para a prisão 1 vez").waitFor();
+  await beto.keyboard.press("Escape");
+  console.log("  ok  Prisão: sai da voz, a tela segue, não entra em voz nem compartilha de novo, e a conta de idas fica");
   await caio.getByRole("button", { name: "Sair do canal de voz" }).click();
   await beto.getByRole("button", { name: "Sair do canal de voz" }).click();
 

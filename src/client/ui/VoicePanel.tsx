@@ -1,9 +1,9 @@
-import { HashIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, MonitorIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
+import { GavelIcon, HashIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, MonitorIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
 import { Avatar, TagDots, UserCard, VoiceSettings, targetOf } from "./People";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { TEXT_CHANNEL, VOICE_CHANNELS, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
+import { JAIL, TEXT_CHANNEL, VOICE_CHANNELS, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
 import { POWERS, may, roleColor } from "../../shared/powers";
 import { signal } from "@preact/signals";
 import { toast } from "sonner";
@@ -41,6 +41,7 @@ export function VoicePanel({ room }: { room: RoomClient }) {
             members={peers.filter((p) => p.voice?.channel === channel)}
             me={me} speaking={speaking} room={room} />
         ))}
+        <Jail room={room} />
       </ul>
       </div>
 
@@ -84,9 +85,20 @@ const dragging = signal<Peer | null>(null);
 
 /** Posso arrastar essa pessoa? Precisa do poder Mover pessoas, e ninguém sem Admin move um Admin. */
 const canDrag = (room: RoomClient, peer: Peer) =>
-  peer.id !== room.me.value && !!peer.voice && may(room.actor.value, POWERS.MOVE, targetOf(room, peer.id));
+  peer.id !== room.me.value && (!!peer.voice || jailed(room, peer.id)) && may(room.actor.value, POWERS.MOVE, targetOf(room, peer.id));
+
+const jailed = (room: RoomClient, account: string) => !!room.accountOf(account)?.jailed;
+
+function setJail(room: RoomClient, peer: Peer, on: boolean) {
+  room.request("jail", { account: peer.id, on }).then(
+    () => toast.success(on ? `${peer.nick} foi para a prisão` : `${peer.nick} saiu da prisão`),
+    (e) => toast.error(e instanceof Error ? e.message : "Não deu certo"),
+  );
+}
 
 function moveTo(room: RoomClient, peer: Peer, channel: VoiceChannel) {
+  // Arrastar alguém da prisão para um canal solta a pessoa; ela entra no canal que quiser.
+  if (jailed(room, peer.id)) return setJail(room, peer, false);
   room.request("move", { account: peer.id, channel }).then(
     () => toast.success(`${peer.nick} foi para ${channel}`),
     (e) => toast.error(e instanceof Error ? e.message : "Não deu para mover"),
@@ -99,7 +111,7 @@ function Channel({ channel, here, disabled, members, me, speaking, room }: {
 }) {
   const [over, setOver] = useState(false);
   const moving = dragging.value;
-  const accepts = !!moving && moving.voice?.channel !== channel;
+  const accepts = !!moving && (moving.voice?.channel !== channel || jailed(room, moving.id));
   return (
     <li class={`grid rounded-md transition-colors ${over && accepts ? "bg-primary/15 outline-2 outline-primary" : accepts ? "outline-1 outline-dashed outline-primary/50" : ""}`}
       onDragOver={(e) => {
@@ -131,6 +143,64 @@ function Channel({ channel, here, disabled, members, me, speaking, room }: {
       {members.length > 0 && (
         <ul class="grid gap-0.5 pb-1 pl-6" aria-label={`Em ${channel}`}>
           {members.map((p) => <Member key={p.id} peer={p} self={p.id === me} talking={speaking.has(p.id)} room={room} />)}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/**
+ * A prisão: sem canal de voz e sem começar a compartilhar a tela (quem já compartilhava continua).
+ * Ninguém entra por conta própria; quem tem o poder Mover pessoas arrasta alguém para cá, ou usa o cartão.
+ */
+function Jail({ room }: { room: RoomClient }) {
+  const [over, setOver] = useState(false);
+  const moving = dragging.value;
+  const accepts = !!moving && !jailed(room, moving.id);
+  const peers = room.peers.value;
+  const prisoners = room.accounts.value.filter((a) => a.jailed);
+  return (
+    <li class={`mt-1 grid rounded-md transition-colors ${over && accepts ? "bg-destructive/15 outline-2 outline-destructive" : accepts ? "outline-1 outline-dashed outline-destructive/50" : ""}`}
+      aria-label={JAIL}
+      onDragOver={(e) => {
+        if (!accepts) return;
+        e.preventDefault();
+        e.dataTransfer!.dropEffect = "move";
+        setOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        const peer = dragging.value;
+        dragging.value = null;
+        if (peer && accepts) setJail(room, peer, true);
+      }}>
+      <div class="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground" title="Sem canal de voz e sem compartilhar a tela">
+        <GavelIcon className="size-4 shrink-0" aria-hidden />
+        {JAIL}
+        {prisoners.length > 0 && <span class="ml-auto text-xs tabular-nums">{prisoners.length}</span>}
+      </div>
+      {prisoners.length > 0 && (
+        <ul class="grid gap-0.5 pb-1 pl-6" aria-label={`Na ${JAIL}`}>
+          {prisoners.map((a) => {
+            const peer = peers.find((p) => p.id === a.id);
+            return peer
+              ? <Member key={a.id} peer={peer} self={a.id === room.me.value} talking={false} room={room} />
+              : (
+                <li key={a.id} class="flex items-center gap-2 px-2 py-1 text-sm text-muted-foreground opacity-50">
+                  <UserCard room={room} account={a.id}>
+                    <button type="button" class="flex min-w-0 flex-1 items-center gap-2 text-left" title={`Perfil de ${a.nick}`}>
+                      <Avatar room={room} nick={a.nick} avatar={a.avatar} className="size-6 grayscale" />
+                      <span class="truncate">{a.nick}</span>
+                      <span class="sr-only">, fora da sala</span>
+                    </button>
+                  </UserCard>
+                </li>
+              );
+          })}
         </ul>
       )}
     </li>
@@ -176,7 +246,7 @@ function Member({ peer, self, talking, room }: { peer: Peer; self: boolean; talk
   return (
     <li class={`flex items-center gap-0.5 ${draggable ? "cursor-grab active:cursor-grabbing" : ""} ${dragging.value?.id === peer.id ? "opacity-50" : ""}`}
       draggable={draggable}
-      title={draggable ? `Arraste ${peer.nick} para outro canal` : undefined}
+      title={draggable ? (jailed(room, peer.id) ? `Arraste ${peer.nick} para um canal para soltar` : `Arraste ${peer.nick} para outro canal ou para a ${JAIL}`) : undefined}
       onDragStart={(e) => {
         if (!draggable) return;
         e.dataTransfer!.effectAllowed = "move";
@@ -194,6 +264,7 @@ function Member({ peer, self, talking, room }: { peer: Peer; self: boolean; talk
           </span>
           {talking && <span class="sr-only">, falando</span>}
           <TagDots room={room} account={peer.id} />
+          <JailCount room={room} account={peer.id} />
           <span class="ml-auto flex gap-1 text-muted-foreground [&>svg]:size-3.5">
             {peer.silenced && <MicOffIcon aria-label="silenciado pela moderação" className="text-destructive" />}
             {peer.voice?.muted && !peer.silenced && <MicOffIcon aria-label="microfone desligado" />}
@@ -203,6 +274,18 @@ function Member({ peer, self, talking, room }: { peer: Peer; self: boolean; talk
       </UserCard>
       {peer.share && <ScreenButton room={room} peer={peer} self={self} />}
     </li>
+  );
+}
+
+/** Quantas vezes a pessoa foi para a prisão, ao lado do nome. */
+export function JailCount({ room, account }: { room: RoomClient; account: string }) {
+  const n = room.accountOf(account)?.jailCount ?? 0;
+  if (!n) return null;
+  const label = `Foi para a prisão ${n} ${n === 1 ? "vez" : "vezes"}`;
+  return (
+    <span title={label} class="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground tabular-nums">
+      <GavelIcon className="size-3" aria-hidden />{n}<span class="sr-only"> {label}</span>
+    </span>
   );
 }
 

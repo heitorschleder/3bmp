@@ -63,6 +63,18 @@ describe("contas", () => {
     expect((await a.login("ana", "outra-senha")).id).toBe(ana.id);
   });
 
+  it("prisão fica gravada e conta as idas, sem somar quem já está preso", async () => {
+    const a = fresh();
+    const ana = await a.register("ana", "senha-boa-1", "Ana");
+    expect(a.get(ana.id)).toMatchObject({ jailed: false, jailCount: 0 });
+    a.setJailed(ana.id, true);
+    a.setJailed(ana.id, true);
+    expect(a.get(ana.id)).toMatchObject({ jailed: true, jailCount: 1 });
+    a.setJailed(ana.id, false);
+    a.setJailed(ana.id, true);
+    expect(a.get(ana.id)).toMatchObject({ jailed: true, jailCount: 2 });
+  });
+
   it("silêncio fica gravado e conta removida some", async () => {
     const a = fresh();
     const ana = await a.register("ana", "senha-boa-1", "Ana");

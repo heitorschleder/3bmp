@@ -261,7 +261,8 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
           <Button variant="ghost" title="Sair da conta" onClick={onLeave}><LogOutIcon /><span class="max-xl:sr-only">Sair</span></Button>
           {!canShare ? <span class="px-2 text-sm text-muted-foreground">Este navegador só assiste</span>
             : sharing === "off"
-              ? <Button disabled={status !== "open"} onClick={() => setDialog(true)}><MonitorUpIcon />Compartilhar tela</Button>
+              ? <Button disabled={status !== "open" || room.account.value.jailed} title={room.account.value.jailed ? "Na prisão não dá para compartilhar a tela" : undefined}
+                  onClick={() => setDialog(true)}><MonitorUpIcon />Compartilhar tela</Button>
               : <Button variant="destructive" onClick={() => room.stopSharing()}><MonitorXIcon />Parar de compartilhar</Button>}
         </div>
       </footer>

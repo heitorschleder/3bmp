@@ -11,7 +11,7 @@ const LOCK_MS = 15 * 60_000;
 const READABLE = "abcdefghjkmnpqrstuvwxyz23456789";
 
 interface Row extends Record<string, SqlStorageValue> {
-  id: string; username: string; nick: string; avatar: string | null; silenced: number;
+  id: string; username: string; nick: string; avatar: string | null; silenced: number; jailed: number; jail_count: number;
 }
 
 const hex = (bytes: ArrayBuffer | Uint8Array) =>
@@ -44,7 +44,9 @@ function checkPassword(password: unknown): asserts password is string {
 
 const toAccount = (r: Row): Account => ({
   id: r.id, username: r.username, nick: r.nick, avatar: r.avatar, silenced: !!r.silenced,
+  jailed: !!r.jailed, jailCount: r.jail_count,
 });
+const COLUMNS = "id, username, nick, avatar, silenced, jailed, jail_count";
 
 /** Contas e sessões, no SQLite da sala. As senhas ficam só como PBKDF2 com sal. */
 export class Accounts {
@@ -57,6 +59,10 @@ export class Accounts {
       CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account);
     `);
+    // Colunas que vieram depois: o SQLite não tem ADD COLUMN IF NOT EXISTS.
+    const have = new Set(sql.exec<{ name: string }>(`SELECT name FROM pragma_table_info('accounts')`).toArray().map((c) => c.name));
+    if (!have.has("jailed")) sql.exec(`ALTER TABLE accounts ADD COLUMN jailed INTEGER NOT NULL DEFAULT 0`);
+    if (!have.has("jail_count")) sql.exec(`ALTER TABLE accounts ADD COLUMN jail_count INTEGER NOT NULL DEFAULT 0`);
   }
 
   async register(username: unknown, password: unknown, nick: unknown): Promise<Account> {
@@ -128,17 +134,17 @@ export class Accounts {
   }
 
   get(id: string): Account | null {
-    const row = this.sql.exec<Row>(`SELECT id, username, nick, avatar, silenced FROM accounts WHERE id = ?`, id).toArray()[0];
+    const row = this.sql.exec<Row>(`SELECT ${COLUMNS} FROM accounts WHERE id = ?`, id).toArray()[0];
     return row ? toAccount(row) : null;
   }
 
   byUsername(username: string): Account | null {
-    const row = this.sql.exec<Row>(`SELECT id, username, nick, avatar, silenced FROM accounts WHERE username = ?`, username).toArray()[0];
+    const row = this.sql.exec<Row>(`SELECT ${COLUMNS} FROM accounts WHERE username = ?`, username).toArray()[0];
     return row ? toAccount(row) : null;
   }
 
   all(): Account[] {
-    return this.sql.exec<Row>(`SELECT id, username, nick, avatar, silenced FROM accounts ORDER BY lower(nick)`).toArray().map(toAccount);
+    return this.sql.exec<Row>(`SELECT ${COLUMNS} FROM accounts ORDER BY lower(nick)`).toArray().map(toAccount);
   }
 
   setNick(id: string, nick: unknown): Account {
@@ -152,6 +158,12 @@ export class Accounts {
 
   setSilenced(id: string, on: boolean) {
     this.sql.exec(`UPDATE accounts SET silenced = ? WHERE id = ?`, on ? 1 : 0, id);
+  }
+
+  /** Prende (somando uma ida à prisão, se ainda não estava) ou solta. */
+  setJailed(id: string, on: boolean) {
+    if (on) this.sql.exec(`UPDATE accounts SET jailed = 1, jail_count = jail_count + 1 WHERE id = ? AND jailed = 0`, id);
+    else this.sql.exec(`UPDATE accounts SET jailed = 0 WHERE id = ?`, id);
   }
 
   async changePassword(id: string, current: unknown, next: unknown) {
