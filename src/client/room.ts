@@ -1,10 +1,11 @@
 import { batch, computed, signal, type ReadonlySignal } from "@preact/signals";
 import {
   CLOSE_FULL, CLOSE_KICKED, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT,
-  type Account, type Banner, type IceServer, type Layer, type Peer, type ServerMessage, type Tag, type UsageStatus,
+  TEXT_CHANNEL, type Account, type Banner, type ChatMessage, type IceServer, type Layer, type Peer, type ServerMessage, type Tag, type UsageStatus,
 } from "../shared/protocol";
 import { actorOf } from "../shared/powers";
-import { arrivals, chime, fanfare, hotkeyFrom, muteHotkey, prepareAvatar, sameHotkey, typingKey } from "./people";
+import { findMentions } from "../shared/mentions";
+import { arrivals, chime, fanfare, muteClick, ping, hotkeyFrom, muteHotkey, prepareAvatar, sameHotkey, typingKey } from "./people";
 import { ChatClient } from "./chat";
 import { desktop, globalHotkey } from "./desktop";
 import { AudioSourceError, Publisher } from "./publisher";
@@ -29,6 +30,8 @@ export class RoomClient {
   readonly notice = signal("");
   /** Aviso que não impede nada, como a tela ter saído sem som. */
   readonly warning = signal("");
+  /** Mensagem que acabou de marcar você e ainda não virou aviso na tela. */
+  readonly mention = signal<ChatMessage | null>(null);
   /** O som não abriu: `system` é o som do sistema recusado pelo computador, `device` a entrada escolhida. */
   readonly audioFailed = signal<{ kind: "system" | "device"; settings: Settings } | null>(null);
   readonly me = signal("");
@@ -73,7 +76,10 @@ export class RoomClient {
       message: (m) => this.receive(m),
       closed: (code) => this.disconnected(code),
     });
-    this.chat = new ChatClient({ request: this.socket.request, me: () => this.me.value });
+    this.chat = new ChatClient({
+      request: this.socket.request, me: () => this.me.value,
+      accounts: () => this.accounts.value, onMention: (m) => this.mentioned(m),
+    });
     this.voice = new Voice({
       request: this.socket.request,
       ice: () => this.iceServers,
@@ -192,9 +198,44 @@ export class RoomClient {
 
   private offDesktop: (() => void) | null = null;
 
-  private toggleMute() {
+  /** Texto da mensagem com as marcações pelo apelido atual (`@heitorschleder` vira `@Heitor`), para avisos. */
+  readable(text: string) {
+    let out = "";
+    let at = 0;
+    for (const m of findMentions(text, this.accounts.value)) {
+      out += `${text.slice(at, m.start)}@${this.accountOf(m.account)?.nick ?? text.slice(m.start + 1, m.end)}`;
+      at = m.end;
+    }
+    return out + text.slice(at);
+  }
+
+  /** Alguém marcou você: som próprio, aviso na tela e, com a janela fora de foco, notificação do sistema. */
+  private mentioned(m: ChatMessage) {
+    ping();
+    const looking = this.chat.open.value === m.channel && document.hasFocus();
+    if (!looking) this.mention.value = m;
+    if (document.hasFocus() || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const who = this.accountOf(m.author)?.nick ?? m.nick;
+    const where = m.channel === TEXT_CHANNEL ? `#${m.channel}` : `chat de ${m.channel}`;
+    try {
+      const n = new Notification(`${who} marcou você em ${where}`, {
+        body: this.readable(m.text) || "Enviou um arquivo", icon: "/icon-64.png", tag: `marcacao-${m.id}`,
+      });
+      n.onclick = () => {
+        window.focus();
+        this.chat.show(m.channel);
+        n.close();
+      };
+    } catch {
+      // Navegador sem notificação de página (alguns celulares): fica o aviso na tela.
+    }
+  }
+
+  /** A pessoa muta ou desmuta (botão ou atalho): o clique de confirmação toca só para ela. */
+  toggleMute() {
     if (!this.voice.channel.value || this.account.value.silenced) return;
     this.voice.setMuted(!this.voice.muted.value);
+    muteClick(this.voice.muted.value);
   }
 
   private hotkey = (e: KeyboardEvent) => {
@@ -208,7 +249,7 @@ export class RoomClient {
     const t = e.target as HTMLElement | null;
     if (typingKey(key) && t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     e.preventDefault();
-    this.voice.setMuted(!this.voice.muted.value);
+    this.toggleMute();
   };
 
   stopSharing() {

@@ -358,9 +358,17 @@ try {
   await noise.click();
   await until("e religar também", () => ana.evaluate(() => localStorage.getItem("noiseSuppression")), (v) => v === "1");
   await ana.keyboard.press("Escape");
+  const betoHeard = (await chimes(beto)).length;
   await ana.keyboard.press("F8");
   await ana.getByRole("button", { name: "Ligar microfone" }).waitFor();
   console.log("  ok  F8 desliga o microfone");
+  assert.equal((await chimes(ana)).at(-1), "mute", "Ana ouve o clique de mutar");
+  // O botão também toca o clique (desmutar e mutar de novo).
+  await ana.getByRole("button", { name: "Ligar microfone" }).click();
+  await until("Ana ouve o clique de desmutar", () => chimes(ana), (c) => c.at(-1) === "unmute");
+  await ana.getByRole("button", { name: "Desligar microfone" }).click();
+  await until("e o de mutar pelo botão", () => chimes(ana), (c) => c.at(-1) === "mute");
+  assert.equal((await chimes(beto)).length, betoHeard, "o clique de mutar é só de quem mutou");
   await until("microfone desligado silencia Ana", () => hearing(beto), (l) => l.length === 1 && l[0]! < 0.01);
   await beto.locator('[aria-label="Em Geral"] [aria-label="microfone desligado"]').waitFor();
   console.log("  ok  Beto vê o ícone de microfone desligado de Ana");
@@ -410,6 +418,26 @@ try {
   await caio.getByRole("button", { name: /^bate-papo/ }).click();
   await said(caio).filter({ hasText: "olá, pessoal" }).waitFor();
   await until("ao abrir, a mensagem conta como lida", () => caio.getByRole("button", { name: /mensagem nova/ }).count(), (n) => n === 0, 5000);
+  // Marcação: Caio digita @an, escolhe Ana na lista com Enter, e Ana recebe som próprio e aviso.
+  const box = caio.getByLabel("Mensagem para bate-papo");
+  await box.fill("bora jogar ");
+  await box.pressSequentially("@an");
+  const marcar = caio.getByRole("listbox", { name: "Marcar alguém" });
+  await marcar.getByRole("option", { name: /Ana/ }).waitFor();
+  assert.equal(await marcar.getByRole("option", { name: /Beto/ }).count(), 0, "a lista filtra pelo que foi digitado");
+  await box.press("Enter");
+  assert.equal(await box.inputValue(), "bora jogar @ana ", "Enter escolhe a conta em vez de enviar");
+  await box.pressSequentially("agora?");
+  await box.press("Enter");
+  await until("Ana ouve o som de marcação", () => chimes(ana), (c) => c.includes("mention"));
+  assert.equal((await chimes(beto)).includes("mention"), false, "só quem foi marcado ouve");
+  await ana.getByText("Caio marcou você em bate-papo").waitFor();
+  await ana.getByText("bora jogar @Ana agora?").waitFor();
+  await ana.getByRole("button", { name: "Ver", exact: true }).click();
+  await said(ana).filter({ hasText: "bora jogar @Ana agora?" }).waitFor();
+  await ana.getByRole("button", { name: "Fechar o chat" }).click();
+  await said(beto).filter({ hasText: "bora jogar @Ana agora?" }).getByRole("button", { name: "@Ana" }).waitFor();
+  console.log("  ok  marcação com autocompletar: Ana ouve o som e vê o aviso, e a mensagem mostra @Ana");
   // Foto grande: vai reduzida e em WebP.
   const photo = await caio.evaluate(async () => {
     const c = new OffscreenCanvas(3000, 2000);
@@ -469,7 +497,8 @@ try {
   // Quem chega depois vê o histórico.
   const duda = await person("Duda");
   await duda.getByRole("button", { name: /^bate-papo/ }).click();
-  await until("Duda vê o histórico", () => said(duda).count(), (n) => n === 2);
+  // A marcação de Caio, a foto dele e o GIF de Ana (a de Beto foi apagada).
+  await until("Duda vê o histórico", () => said(duda).count(), (n) => n === 3);
   await duda.context().close();
   const outsider = await Promise.all([
     fetch(`${base}/api/files`, { method: "POST", headers: { Origin: base, "Content-Type": "image/gif" }, body: "GIF89a" }),

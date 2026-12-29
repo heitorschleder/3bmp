@@ -59,7 +59,7 @@ export function VoicePanel({ room }: { room: RoomClient }) {
           <div class="flex gap-1 md:w-full">
             <Toggle on={voice.muted.value} disabled={room.account.value.silenced}
               label={room.account.value.silenced ? "Microfone silenciado pela moderação" : voice.muted.value ? "Ligar microfone" : "Desligar microfone"}
-              onClick={() => voice.setMuted(!voice.muted.value)}>
+              onClick={() => room.toggleMute()}>
               {voice.muted.value ? <MicOffIcon /> : <MicIcon />}
             </Toggle>
             <Toggle on={voice.deaf.value} label={voice.deaf.value ? "Voltar a ouvir" : "Parar de ouvir"}

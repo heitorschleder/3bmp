@@ -88,6 +88,8 @@ O botão Aviso manda uma mensagem para o banner no topo da sala. Cada aviso fica
 
 Toda sala tem o canal de texto `bate-papo` e um chat para cada canal de voz. Dá para colar, arrastar ou anexar imagens, GIFs e vídeos MP4 ou WebM de até 10 MB, e links do GIPHY ou de imagens aparecem como imagem. Fotos JPEG e PNG grandes são reduzidas no navegador antes do envio, e o JPEG perde os metadados (como o local da foto).
 
+Para marcar alguém, escreva `@` e o login (`@heitorschleder`): a lista que abre completa pelo login ou pelo apelido (setas e Enter ou Tab). A mensagem guarda o login e mostra o apelido atual. Quem é marcado ouve um som próprio, vê um aviso com **Ver** e a mensagem destacada, e com a janela fora de foco recebe uma notificação do sistema (o navegador pede a permissão depois da primeira mensagem que a pessoa envia).
+
 O histórico fica no SQLite do Durable Object da sala: as últimas 2000 mensagens de cada canal e até 300 MB de arquivos, que somem depois de 60 dias ou quando o espaço acaba (a mensagem fica, sem o arquivo). Quem escreveu pode editar e apagar a própria mensagem; a editada mostra "(editada)".
 
 ## App para Windows

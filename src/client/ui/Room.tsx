@@ -102,6 +102,18 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
     }
   }, [audioFailed]);
 
+  const mention = room.mention.value;
+  useEffect(() => {
+    if (!mention) return;
+    room.mention.value = null;
+    const who = room.accountOf(mention.author)?.nick ?? mention.nick;
+    toast(`${who} marcou você em ${channelLabel(mention.channel)}`, {
+      description: short(room.readable(mention.text)) || "Enviou um arquivo",
+      id: `marcacao-${mention.id}`, duration: 15_000,
+      action: { label: "Ver", onClick: () => room.chat.show(mention.channel) },
+    });
+  }, [mention]);
+
   const warning = room.warning.value;
   useEffect(() => {
     if (!warning) return;
@@ -240,6 +252,8 @@ function CenterTab({ selected, onSelect, children }: { selected: boolean; onSele
     </button>
   );
 }
+
+const short = (text: string) => (text.length > 140 ? `${text.slice(0, 140)}…` : text);
 
 const gb = (bytes: number) => (bytes / 1e9).toLocaleString("pt-BR", { maximumFractionDigits: bytes < 1e10 ? 1 : 0 });
 

@@ -40,6 +40,68 @@ export function chime(kind: "join" | "leave") {
 }
 
 /**
+ * Clique curto de quem se muta ou desmuta, só para a própria pessoa: duas batidas graves e secas,
+ * descendo ao mutar e subindo ao desmutar (diferente das notas de entrada e saída).
+ */
+export function muteClick(muted: boolean) {
+  try {
+    ctx ??= new AudioContext();
+    void ctx.resume();
+    const c = ctx;
+    const notes = muted ? [440, 293.66] : [293.66, 440];
+    const start = c.currentTime + 0.01;
+    notes.forEach((freq, i) => {
+      const t = start + i * 0.07;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.18, t + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+      osc.connect(gain).connect(c.destination);
+      osc.start(t);
+      osc.stop(t + 0.1);
+    });
+    (globalThis as { chimes?: string[] }).chimes?.push(muted ? "mute" : "unmute");
+  } catch {
+    // Sem áudio disponível: fica em silêncio.
+  }
+}
+
+/**
+ * Som de quando alguém marca você: um "plim-plim" agudo de sino, diferente dos de entrada,
+ * saída e da trombeta. Toca mesmo com os sons de entrada e saída desligados.
+ */
+export function ping() {
+  try {
+    ctx ??= new AudioContext();
+    void ctx.resume();
+    const c = ctx;
+    const start = c.currentTime + 0.02;
+    for (const [freq, at] of [[1318.51, 0], [1760, 0.13], [2093, 0.26]] as const) {
+      const t = start + at;
+      // Fundamental e um harmônico mais fraco dão o timbre de sino.
+      for (const [mult, level] of [[1, 0.13], [2.76, 0.03]] as const) {
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq * mult;
+        gain.gain.setValueAtTime(0, t);
+        gain.gain.linearRampToValueAtTime(level, t + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+        osc.connect(gain).connect(c.destination);
+        osc.start(t);
+        osc.stop(t + 0.52);
+      }
+    }
+    (globalThis as { chimes?: string[] }).chimes?.push("mention");
+  } catch {
+    // Sem áudio disponível: fica em silêncio.
+  }
+}
+
+/**
  * Toque de trombeta para um aviso novo: três notas curtas e uma longa, em
  * dente de serra filtrado (o som de metal), com vibrato no fim.
  */

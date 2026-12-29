@@ -3,6 +3,7 @@ import {
   CHAT_CHANNELS, FILE_MAX, isFileType,
   type ChatChannel, type ChatMessage, type FileType, type ServerMessage,
 } from "../shared/protocol";
+import { findMentions } from "../shared/mentions";
 import type { Request } from "./socket";
 
 /** Arquivo pronto para ir junto com a mensagem. */
@@ -45,7 +46,13 @@ export class ChatClient {
 
   private readKey: string;
 
-  constructor(private deps: { request: Request; me(): string }) {
+  constructor(private deps: {
+    request: Request; me(): string;
+    /** Contas do grupo, para achar as marcações. */
+    accounts(): readonly { id: string; username: string }[];
+    /** Chegou agora uma mensagem que marca você. */
+    onMention?(message: ChatMessage): void;
+  }) {
     this.readKey = "chatRead";
     try {
       this.read.value = { ...this.read.value, ...JSON.parse(localStorage.getItem(this.readKey) ?? "{}") };
@@ -78,17 +85,27 @@ export class ChatClient {
     }
     batch(() => {
       const next = msg.replace ? empty<ChatMessage[]>(() => []) : { ...this.messages.value };
+      const fresh: ChatMessage[] = [];
       for (const m of msg.messages) {
         const list = next[m.channel];
         if (!list || list.some((x) => x.id === m.id)) continue;
         next[m.channel] = [...list, m];
+        fresh.push(m);
       }
       this.messages.value = next;
       if (msg.more) this.more.value = new Set(msg.more);
       // Quem está com o canal aberto e a página à vista já leu.
       const open = this.open.value;
       if (open && !document.hidden) this.markRead(open);
+      // A carga inicial (replace) é histórico: só mensagem nova chama a pessoa.
+      if (!msg.replace) for (const m of fresh) if (this.mentionsMe(m)) this.deps.onMention?.(m);
     });
+  }
+
+  /** A mensagem marca você (e não foi você que escreveu). */
+  mentionsMe(m: ChatMessage) {
+    const me = this.deps.me();
+    return m.author !== me && findMentions(m.text, this.deps.accounts()).some((x) => x.account === me);
   }
 
   show(channel: ChatChannel | null) {

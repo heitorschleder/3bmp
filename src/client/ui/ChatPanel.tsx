@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { CHAT_TEXT_MAX, FILE_TYPES, TEXT_CHANNEL, isEmoji, type ChatChannel, type ChatMessage } from "../../shared/protocol";
 import { POWERS, isAdminOf, may } from "../../shared/powers";
-import { Avatar } from "./People";
+import { findMentions, typingMention } from "../../shared/mentions";
+import { Avatar, UserCard } from "./People";
 import { gifUrl, prepare, type Attachment, type ChatClient } from "../chat";
 import type { RoomClient } from "../room";
 
@@ -91,7 +92,7 @@ export function ChatPanel({ room, channel }: { room: RoomClient; channel: ChatCh
         })}
       </div>
 
-      <Composer handle={composer} chat={chat} channel={channel} disabled={room.status.value !== "open"}
+      <Composer handle={composer} room={room} channel={channel} disabled={room.status.value !== "open"}
         onSent={() => (stick.current = true)} />
 
       {dragging && (
@@ -116,6 +117,7 @@ function Message({ message: m, grouped, mine, room }: { message: ChatMessage; gr
   const target = { admin: isAdminOf(tags, assigned, m.author) };
   const canEdit = mine || may(room.actor.value, POWERS.EDIT, target);
   const canDelete = mine || may(room.actor.value, POWERS.DELETE, target);
+  const forMe = chat.mentionsMe(m);
   const remove = async () => {
     if (!confirm("Apagar esta mensagem para todos?")) return;
     try {
@@ -125,7 +127,7 @@ function Message({ message: m, grouped, mine, room }: { message: ChatMessage; gr
     }
   };
   return (
-    <article class={`group relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 px-3 hover:bg-accent/40 ${grouped ? "py-0.5" : "pt-2 pb-0.5"}`}
+    <article class={`group relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 border-l-2 px-3 hover:bg-accent/40 ${grouped ? "py-0.5" : "pt-2 pb-0.5"} ${forMe ? "border-amber-400 bg-amber-400/10" : "border-transparent"}`}
       aria-label={`${nick}, ${time}`}>
       {grouped ? <span /> : <Avatar room={room} nick={nick} avatar={avatar} className="mt-0.5 size-8" />}
       <div class="min-w-0">
@@ -137,7 +139,7 @@ function Message({ message: m, grouped, mine, room }: { message: ChatMessage; gr
         )}
         {editing ? <EditBox message={m} chat={chat} onDone={() => setEditing(false)} />
           : gif ? <Picture src={gif} href={m.text.trim()} alt="GIF" />
-          : m.text && <Text text={m.text} edited={!!m.edited} />}
+          : m.text && <Text text={m.text} edited={!!m.edited} room={room} />}
         {m.file && <FileView message={m} chat={chat} />}
         <Reactions message={m} room={room} />
       </div>
@@ -282,12 +284,33 @@ function Reactions({ message: m, room }: { message: ChatMessage; room: RoomClien
 
 const URL_RE = /https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'”]/g;
 
-/** Texto com os links clicáveis. */
-function Text({ text, edited }: { text: string; edited?: boolean }) {
+/** Texto com os links clicáveis e as marcações (`@login`) mostrando o apelido atual. */
+function Text({ text, edited, room }: { text: string; edited?: boolean; room?: RoomClient }) {
   const parts: preact.ComponentChildren[] = [];
+  const mentions = room ? findMentions(text, room.accounts.value) : [];
+  // Pedaço de texto sem link: as marcações viram o apelido destacado, que abre o cartão.
+  const plain = (from: number, to: number) => {
+    let at = from;
+    for (const m of mentions) {
+      if (m.start < from || m.end > to) continue;
+      parts.push(text.slice(at, m.start));
+      const account = room!.accountOf(m.account);
+      const me = m.account === room!.me.value;
+      parts.push(
+        <UserCard room={room!} account={m.account} side="top">
+          <button type="button" title={`@${account?.username ?? ""}`}
+            class={`rounded px-0.5 font-medium ${me ? "bg-amber-400/25 text-amber-200" : "bg-primary/15 text-sky-200"} hover:underline`}>
+            @{account?.nick ?? text.slice(m.start + 1, m.end)}
+          </button>
+        </UserCard>,
+      );
+      at = m.end;
+    }
+    parts.push(text.slice(at, to));
+  };
   let last = 0;
   for (const match of text.matchAll(URL_RE)) {
-    parts.push(text.slice(last, match.index));
+    plain(last, match.index);
     parts.push(
       <a href={match[0]} target="_blank" rel="noopener noreferrer" class="text-sky-300 underline underline-offset-2 break-all">
         {match[0]}
@@ -295,7 +318,7 @@ function Text({ text, edited }: { text: string; edited?: boolean }) {
     );
     last = match.index + match[0].length;
   }
-  parts.push(text.slice(last));
+  plain(last, text.length);
   return (
     <p class="text-sm whitespace-pre-wrap break-words">
       {parts}{edited && <span class="ml-1 text-xs text-muted-foreground">(editada)</span>}
@@ -332,14 +355,50 @@ function Picture({ src, href, alt, box, onGone }: {
   );
 }
 
-function Composer({ handle, chat, channel, disabled, onSent }: {
-  handle: { current: { attach(f: File): void } | null }; chat: ChatClient; channel: ChatChannel; disabled: boolean; onSent(): void;
+/** Contas para o autocompletar: batem pelo login ou por uma palavra do apelido; online primeiro. */
+function suggest(room: RoomClient, query: string) {
+  const me = room.me.value;
+  const online = new Set(room.peers.value.map((p) => p.id));
+  const words = (nick: string) => nick.toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/\s+/);
+  return room.accounts.value
+    .filter((a) => a.id !== me && (a.username.startsWith(query) || words(a.nick).some((w) => w.startsWith(query))))
+    .sort((a, b) => Number(online.has(b.id)) - Number(online.has(a.id))
+      || Number(b.username.startsWith(query)) - Number(a.username.startsWith(query))
+      || a.nick.localeCompare(b.nick, "pt-BR", { sensitivity: "base" }))
+    .slice(0, 6);
+}
+
+function Composer({ handle, room, channel, disabled, onSent }: {
+  handle: { current: { attach(f: File): void } | null }; room: RoomClient; channel: ChatChannel; disabled: boolean; onSent(): void;
 }) {
+  const chat = room.chat;
   const [text, setText] = useState("");
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [busy, setBusy] = useState<"" | "preparing" | "sending">("");
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  // Autocompletar de marcação: o `@algo` antes do cursor abre a lista de contas.
+  const [caret, setCaret] = useState(0);
+  const [active, setActive] = useState(0);
+  const [dismissed, setDismissed] = useState<number | null>(null);
+  const typing = typingMention(text, caret);
+  const options = typing && dismissed !== typing.start ? suggest(room, typing.query) : [];
+  const listId = `marcar-${channel}`;
+  const track = (el: HTMLTextAreaElement) => setCaret(el.selectionStart ?? el.value.length);
+  const pick = (username: string) => {
+    if (!typing) return;
+    const before = `${text.slice(0, typing.start)}@${username} `;
+    const after = text.slice(caret).replace(/^\s+/, "");
+    setText(before + after);
+    setCaret(before.length);
+    setActive(0);
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(before.length, before.length);
+    });
+  };
 
   const attach = async (file: File) => {
     setBusy("preparing");
@@ -362,10 +421,16 @@ function Composer({ handle, chat, channel, disabled, onSent }: {
     if (busy || disabled || (!text.trim() && !attachment)) return;
     setBusy("sending");
     try {
-      await chat.send(channel, text, attachment);
-      setText("");
+      const sent = text;
+      await chat.send(channel, sent, attachment);
+      // O que foi digitado enquanto a mensagem ia não se perde: só limpa se a caixa ainda tem o enviado.
+      setText((now) => (now === sent ? "" : now));
+      setCaret(0);
       setAttachment(null);
       onSent();
+      // Notificação do sistema para quando alguém marcar você com a janela fora de foco. O navegador
+      // só deixa pedir depois de um gesto da pessoa, e mandar mensagem é um bom momento.
+      if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível enviar a mensagem");
     } finally {
@@ -375,7 +440,23 @@ function Composer({ handle, chat, channel, disabled, onSent }: {
   };
 
   return (
-    <form class="grid gap-2 border-t p-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+    <form class="relative grid gap-2 border-t p-2" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+      {options.length > 0 && (
+        <ul id={listId} role="listbox" aria-label="Marcar alguém"
+          class="absolute right-2 bottom-full left-2 z-20 mb-1 grid gap-0.5 rounded-md border bg-popover p-1 shadow-lg">
+          {options.map((a, i) => (
+            <li key={a.id} id={`${listId}-${a.id}`} role="option" aria-selected={i === active % options.length}
+              onMouseDown={(e) => { e.preventDefault(); pick(a.username); }}
+              onMouseEnter={() => setActive(i)}
+              class="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm aria-selected:bg-accent">
+              <Avatar room={room} nick={a.nick} avatar={a.avatar} className="size-6" />
+              <span class="truncate">{a.nick}</span>
+              <span class="truncate text-xs text-muted-foreground">@{a.username}</span>
+              {!room.peers.value.some((p) => p.id === a.id) && <span class="ml-auto text-xs text-muted-foreground">offline</span>}
+            </li>
+          ))}
+        </ul>
+      )}
       {attachment && (
         <div class="relative w-fit">
           {attachment.type.startsWith("video/")
@@ -401,8 +482,37 @@ function Composer({ handle, chat, channel, disabled, onSent }: {
         <textarea ref={input} rows={1} maxLength={CHAT_TEXT_MAX} value={text}
           aria-label={`Mensagem para ${channelLabel(channel)}`} placeholder={`Mensagem para ${channelLabel(channel)}`}
           class="field-sizing-content max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-sm outline-none placeholder:text-muted-foreground"
-          onInput={(e) => setText(e.currentTarget.value)}
+          {...({ role: "combobox" } as object)} aria-autocomplete="list" aria-expanded={options.length > 0}
+          aria-controls={options.length ? listId : undefined}
+          aria-activedescendant={options.length ? `${listId}-${options[active % options.length]!.id}` : undefined}
+          onInput={(e) => {
+            setText(e.currentTarget.value);
+            track(e.currentTarget);
+            setActive(0);
+          }}
+          onKeyUp={(e) => {
+            if (!["ArrowUp", "ArrowDown"].includes(e.key)) track(e.currentTarget);
+          }}
+          onClick={(e) => track(e.currentTarget)}
           onKeyDown={(e) => {
+            if (options.length && !e.isComposing) {
+              const n = options.length;
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                setActive((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                return;
+              }
+              if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                pick(options[active % n]!.username);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setDismissed(typing!.start);
+                return;
+              }
+            }
             if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
               e.preventDefault();
               void send();
