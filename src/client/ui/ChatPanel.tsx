@@ -385,19 +385,25 @@ function Composer({ handle, room, channel, disabled, onSent }: {
   const options = typing && dismissed !== typing.start ? suggest(room, typing.query) : [];
   const listId = `marcar-${channel}`;
   const track = (el: HTMLTextAreaElement) => setCaret(el.selectionStart ?? el.value.length);
+  // Cursor a pôr logo depois de escolher alguém. Vai no layout effect, antes da próxima tecla:
+  // com um quadro de atraso, quem continuava digitando via as primeiras letras irem para o fim.
+  const pendingCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = input.current;
+    const at = pendingCaret.current;
+    if (!el || at === null) return;
+    pendingCaret.current = null;
+    el.focus();
+    el.setSelectionRange(at, at);
+  }, [text]);
   const pick = (username: string) => {
     if (!typing) return;
     const before = `${text.slice(0, typing.start)}@${username} `;
     const after = text.slice(caret).replace(/^\s+/, "");
+    pendingCaret.current = before.length;
     setText(before + after);
     setCaret(before.length);
     setActive(0);
-    requestAnimationFrame(() => {
-      const el = input.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(before.length, before.length);
-    });
   };
 
   const attach = async (file: File) => {

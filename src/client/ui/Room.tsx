@@ -63,6 +63,31 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
   const [view, setView] = useState<"screens" | "chat">("screens");
   useLayoutEffect(() => setView(chatChannel ? "chat" : "screens"), [chatChannel]);
   const watching = (sharing === "off" ? 0 : 1) + watchers.size;
+  // Tela em foco (id de quem compartilha): ocupa o centro, e as outras viram miniaturas embaixo.
+  const [focusOn, setFocusOn] = useState<string | null>(null);
+  const focus = focusOn && watchers.has(focusOn) ? focusOn : null;
+  const lastWatchers = useRef<ReadonlySet<string>>(new Set(watchers.keys()));
+  useLayoutEffect(() => {
+    // Com uma tela em foco, abrir outra (pela lista) põe a nova em foco.
+    const opened = [...watchers.keys()].find((id) => !lastWatchers.current.has(id));
+    if (opened && focus) setFocusOn(opened);
+    lastWatchers.current = new Set(watchers.keys());
+  }, [watchers]);
+  // Miniaturas vão na versão leve (quando quem compartilha oferece), e a tela em foco fica com a banda.
+  // Só volta para a cheia o que o foco baixou: a escolha manual de "Versão leve" fica como está.
+  const lowered = useRef(new Set<string>());
+  useEffect(() => {
+    for (const w of watchers.values()) {
+      const light = !!peers.find((p) => p.id === w.peer)?.share?.light;
+      if (focus && w.peer !== focus && light && w.layer.value === "f") {
+        void w.setLayer("h");
+        lowered.current.add(w.peer);
+      } else if ((!focus || w.peer === focus) && lowered.current.has(w.peer)) {
+        lowered.current.delete(w.peer);
+        if (w.layer.value === "h") void w.setLayer("f");
+      }
+    }
+  }, [focus, watchers, peers]);
   const lastWatching = useRef(watching);
   useLayoutEffect(() => {
     // Abrir uma tela (a de alguém ou a sua) traz as telas de volta para o centro.
@@ -154,6 +179,8 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
     else if (chatChannel) setView("chat");
     else room.chat.show((localStorage.getItem("chatLast") as ChatChannel | null) ?? TEXT_CHANNEL);
   };
+  const focused = !!focus && tiles > 1;
+  const placeOf = (id: string) => (!focused ? "grid" : id === focus ? "focus" : "thumb");
   const columns = COLUMNS[tiles] ?? (tiles <= 9 ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-4");
 
   return (
@@ -174,13 +201,16 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
           </CenterTab>
         </div>
       )}
-      <main hidden={chatShown} class={`grid min-h-0 flex-1 auto-rows-[minmax(14rem,1fr)] gap-2 overflow-y-auto p-2 sm:auto-rows-[minmax(0,1fr)] ${columns}`}>
+      <main hidden={chatShown}
+        style={focused ? { gridTemplateColumns: `repeat(${tiles - 1}, minmax(0, 1fr))`, gridTemplateRows: "minmax(0, 1fr) 9rem" } : undefined}
+        class={focused ? "grid min-h-0 flex-1 gap-2 overflow-hidden p-2" : `grid min-h-0 flex-1 auto-rows-[minmax(14rem,1fr)] gap-2 overflow-y-auto p-2 sm:auto-rows-[minmax(0,1fr)] ${columns}`}>
         {open.map((w) => (
           <WatchTile key={w.peer} room={room} watcher={w} nick={nickOf(w.peer)} stats={stats}
-            share={peers.find((p) => p.id === w.peer)?.share ?? null} />
+            share={peers.find((p) => p.id === w.peer)?.share ?? null}
+            place={placeOf(w.peer)} onFocus={tiles > 1 ? (on) => setFocusOn(on ? w.peer : null) : undefined} />
         ))}
-        {closed.map((p) => <ClosedTile key={p.id} nick={p.nick} onOpen={() => room.watch(p.id)} />)}
-        {sharing !== "off" && <OwnTile room={room} stats={stats} onSettings={() => setDialog(true)} />}
+        {closed.map((p) => <ClosedTile key={p.id} nick={p.nick} onOpen={() => room.watch(p.id)} place={placeOf(p.id)} />)}
+        {sharing !== "off" && <OwnTile room={room} stats={stats} onSettings={() => setDialog(true)} place={placeOf(me)} />}
         {tiles === 0 && (
           <div class="col-span-full flex flex-col items-center justify-center gap-4 p-6 text-center">
             <img src="/crest.webp" alt="" width={640} height={674} class="w-40 opacity-60" />

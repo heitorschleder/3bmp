@@ -287,6 +287,26 @@ try {
   }), (v) => !v.muted && Math.abs(v.volume - 0.3) < 0.01);
   const layer = (s: Awaited<ReturnType<typeof sent>>, rid: string) => s.find((x) => x.rid === rid);
   await until("versão leve não é codificada à toa", () => sent(ana), (s) => layer(s, "h")?.active === false);
+
+  // Foco: Caio também compartilha; Beto assiste as duas e põe a de Caio em foco.
+  await caio.getByRole("button", { name: "Compartilhar tela" }).click();
+  await caio.getByRole("button", { name: "Escolher tela" }).click();
+  await caio.getByText("Você está compartilhando").waitFor({ timeout: 20_000 });
+  await beto.getByRole("complementary", { name: "Membros" }).getByRole("button", { name: "Assistir a tela de Caio" }).click();
+  await beto.getByRole("button", { name: "Pôr a tela de Caio em foco" }).click();
+  await beto.getByRole("button", { name: "Sair do foco" }).waitFor({ state: "attached" });
+  assert.equal(await beto.getByRole("region", { name: "Tela de Ana" }).getByRole("button", { name: "Tela cheia" }).count(), 0,
+    "a de Ana vira miniatura");
+  await until("miniatura de Ana passa para a versão leve", () => sent(ana), (s) => layer(s, "h")?.active === true);
+  if (shots) await beto.screenshot({ path: `${shots}/7b-foco.png` });
+  // Clicar na miniatura troca o foco; Sair do foco volta a dividir, e Ana volta à versão cheia.
+  await beto.getByRole("region", { name: "Tela de Ana" }).locator("video").click();
+  await beto.getByRole("button", { name: "Pôr a tela de Caio em foco" }).waitFor({ state: "attached" });
+  await beto.getByRole("button", { name: "Sair do foco" }).click();
+  await until("sem foco, Ana volta à versão cheia", () => sent(ana), (s) => layer(s, "h")?.active === false);
+  console.log("  ok  foco numa tela: as outras viram miniatura na versão leve, e tudo volta ao sair");
+  await caio.getByRole("button", { name: "Parar de compartilhar" }).click();
+  await beto.getByRole("region", { name: "Tela de Caio" }).waitFor({ state: "detached" });
   await beto.getByRole("button", { name: "Versão leve" }).click();
   await until("versão leve ligada", () => sent(ana), (s) => layer(s, "h")?.active === true && layer(s, "h")!.fps > 5);
   await until("Beto recebe metade da resolução", () => video(beto), (v) => v.width > 400 && v.width <= 960);
@@ -431,9 +451,10 @@ try {
   await box.press("Enter");
   await until("Ana ouve o som de marcação", () => chimes(ana), (c) => c.includes("mention"));
   assert.equal((await chimes(beto)).includes("mention"), false, "só quem foi marcado ouve");
-  await ana.getByText("Caio marcou você em bate-papo").waitFor();
-  await ana.getByText("bora jogar @Ana agora?").waitFor();
-  await ana.getByRole("button", { name: "Ver", exact: true }).click();
+  const mentionToast = ana.locator("[data-sonner-toast]").filter({ hasText: "Caio marcou você em bate-papo" });
+  await mentionToast.waitFor({ state: "attached" });
+  assert.match((await mentionToast.textContent()) ?? "", /bora jogar @Ana agora\?/, "o aviso mostra o apelido, não o login");
+  await mentionToast.getByRole("button", { name: "Ver", exact: true }).click();
   await said(ana).filter({ hasText: "bora jogar @Ana agora?" }).waitFor();
   await ana.getByRole("button", { name: "Fechar o chat" }).click();
   await said(beto).filter({ hasText: "bora jogar @Ana agora?" }).getByRole("button", { name: "@Ana" }).waitFor();

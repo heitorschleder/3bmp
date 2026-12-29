@@ -1,5 +1,5 @@
 import {
-  FeatherIcon, MaximizeIcon, PictureInPicture2Icon, SlidersHorizontalIcon, Volume1Icon, Volume2Icon, VolumeXIcon, XIcon,
+  FeatherIcon, FocusIcon, MaximizeIcon, Minimize2Icon, PictureInPicture2Icon, SlidersHorizontalIcon, Volume1Icon, Volume2Icon, VolumeXIcon, XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@/components/ui/button";
@@ -13,20 +13,42 @@ import type { Watcher } from "../watcher";
 const TILE = "tile relative min-h-0 overflow-hidden rounded-lg border bg-card [contain:strict]";
 const CENTER = "flex flex-col items-center justify-center gap-4 p-6 text-center";
 
-export function ClosedTile({ nick, onOpen }: { nick: string; onOpen(): void }) {
+/**
+ * Lugar da tela com uma em foco: a focada ocupa a linha de cima inteira, as outras viram miniaturas
+ * embaixo. Sem foco, todas dividem o espaço igualmente.
+ */
+export type Place = "grid" | "focus" | "thumb";
+const PLACE: Record<Place, string> = {
+  grid: "",
+  focus: "col-[1/-1] row-start-1",
+  thumb: "row-start-2 w-full max-w-72 justify-self-center",
+};
+
+export function ClosedTile({ nick, onOpen, place = "grid" }: { nick: string; onOpen(): void; place?: Place }) {
+  const thumb = place === "thumb";
   return (
-    <section class={`${TILE} ${CENTER}`}>
-      <img src={avatar(nick)} alt="" class="pixelated size-16 rounded-sm" />
-      <p><b>{nick}</b> está compartilhando a tela</p>
+    <section class={`${TILE} ${CENTER} ${PLACE[place]} ${thumb ? "gap-2 p-2" : ""}`}>
+      <img src={avatar(nick)} alt="" class={`pixelated rounded-sm ${thumb ? "size-8" : "size-16"}`} />
+      <p class={thumb ? "text-xs" : ""}><b>{nick}</b> está compartilhando a tela</p>
       <Button onClick={onOpen}>Assistir</Button>
     </section>
   );
 }
 
-export function OwnTile({ room, stats, onSettings }: { room: RoomClient; stats: boolean; onSettings(): void }) {
+export function OwnTile({ room, stats, onSettings, place = "grid" }: {
+  room: RoomClient; stats: boolean; onSettings(): void; place?: Place;
+}) {
   const data = useStats(() => room.publisher?.pc, stats);
   const viewers = room.viewers.value;
   const live = room.sharing.value === "live";
+  if (place === "thumb") {
+    return (
+      <section class={`${TILE} ${CENTER} ${PLACE.thumb} gap-1 p-2`}>
+        <p class="text-sm font-medium">{live ? "Você está compartilhando" : "Conectando sua transmissão…"}</p>
+        {live && <p class="text-xs text-muted-foreground">{viewers.length ? `${viewers.length} assistindo` : "Ninguém assistindo"}</p>}
+      </section>
+    );
+  }
   return (
     <section class={`${TILE} ${CENTER}`}>
       <h2 class="font-display text-3xl tracking-wide">{live ? "Você está compartilhando" : "Conectando sua transmissão…"}</h2>
@@ -69,9 +91,13 @@ function SendVolume({ room }: { room: RoomClient }) {
   );
 }
 
-export function WatchTile({ room, watcher, nick, share, stats }: {
+export function WatchTile({ room, watcher, nick, share, stats, place = "grid", onFocus }: {
   room: RoomClient; watcher: Watcher; nick: string; share: ShareInfo | null; stats: boolean;
+  place?: Place;
+  /** Pôr esta tela em foco (`true`) ou voltar a dividir igualmente (`false`). Ausente com uma tela só. */
+  onFocus?(on: boolean): void;
 }) {
+  const thumb = place === "thumb";
   const tile = useRef<HTMLElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [muted, setMuted] = useState(false);
@@ -122,8 +148,10 @@ export function WatchTile({ room, watcher, nick, share, stats }: {
   const light = watcher.layer.value === "h";
 
   return (
-    <section class={`${TILE} bg-black`} ref={tile} aria-label={`Tela de ${nick}`}>
-      <video ref={video} playsInline muted={muted} onDblClick={fullscreen} class="block size-full object-contain" />
+    <section class={`${TILE} bg-black ${PLACE[place]}`} ref={tile} aria-label={`Tela de ${nick}`}>
+      {/* Miniatura: um clique na imagem põe esta tela em foco. */}
+      <video ref={video} playsInline muted={muted} onDblClick={fullscreen} onClick={thumb ? () => onFocus?.(true) : undefined}
+        class={`block size-full object-contain ${thumb ? "cursor-pointer" : ""}`} />
       {status !== "playing" && (
         <div class={`absolute inset-0 bg-card ${CENTER}`}>
           {status === "failed" ? (
@@ -135,14 +163,17 @@ export function WatchTile({ room, watcher, nick, share, stats }: {
         </div>
       )}
       {stats && <StatsPanel data={data} />}
-      <div class="tile-controls absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/90 to-black/0 p-2 pt-8 transition-opacity">
+      <div class={`tile-controls absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/90 to-black/0 transition-opacity ${thumb ? "p-1 pt-6" : "p-2 pt-8"}`}>
         <b class="mr-auto truncate px-1.5 text-sm">{nick}</b>
-        {share?.light && (
+        {onFocus && (place === "focus"
+          ? <Control label="Sair do foco" pressed onClick={() => onFocus(false)}><Minimize2Icon /></Control>
+          : <Control label={`Pôr a tela de ${nick} em foco`} onClick={() => onFocus(true)}><FocusIcon /></Control>)}
+        {!thumb && share?.light && (
           <Control label="Versão leve" pressed={light} onClick={() => void watcher.setLayer(light ? "f" : "h")}>
             <FeatherIcon />
           </Control>
         )}
-        {share?.audio && (
+        {!thumb && share?.audio && (
           <div class="flex items-center">
             <Control label={silent ? "Ativar som" : "Silenciar"} onClick={toggleMute}>
               {silent ? <VolumeXIcon /> : volume < 0.5 ? <Volume1Icon /> : <Volume2Icon />}
@@ -153,8 +184,8 @@ export function WatchTile({ room, watcher, nick, share, stats }: {
               class="mr-1 h-1.5 w-16 cursor-pointer accent-primary sm:w-24" />
           </div>
         )}
-        {document.pictureInPictureEnabled && <Control label="Janela flutuante" onClick={pip}><PictureInPicture2Icon /></Control>}
-        <Control label="Tela cheia" onClick={fullscreen}><MaximizeIcon /></Control>
+        {!thumb && document.pictureInPictureEnabled && <Control label="Janela flutuante" onClick={pip}><PictureInPicture2Icon /></Control>}
+        {!thumb && <Control label="Tela cheia" onClick={fullscreen}><MaximizeIcon /></Control>}
         <Control label="Fechar" onClick={() => room.unwatch(watcher.peer)}><XIcon /></Control>
       </div>
     </section>
