@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { TEXT_CHANNEL, type ChatChannel } from "../../shared/protocol";
 import { POWERS, may } from "../../shared/powers";
 import { AccountsDialog } from "./Accounts";
+import { AppInvite } from "./AppInvite";
 import type { RoomClient } from "../room";
 import { CrestLayout } from "./App";
 import { ClosedTile, OwnTile, WatchTile } from "./Tile";
@@ -148,7 +149,7 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
       {chatChannel && <ChatPanel room={room} channel={chatChannel} />}
 
       <footer class="col-span-full flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t bg-card px-3 py-2">
-        <img src="/icon-64.png" alt="3BMP" width={64} height={64} class="size-8 shrink-0 max-sm:hidden" />
+        <AppInvite />
         <div class="flex flex-wrap items-center gap-1.5 max-sm:w-full max-sm:[&>*]:flex-1">
           {showUsage && <UsageMeter {...usage} />}
           <Button variant="ghost" aria-pressed={!!chatChannel} title="Chat" className="aria-pressed:bg-accent"

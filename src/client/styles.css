@@ -72,3 +72,20 @@
 
 /* Barra de tempo do aviso no topo: esvazia até o próximo. */
 @keyframes banner-time { to { transform: scaleX(0); } }
+
+/* Ícone do rodapé chamando para baixar o app: treme de tempos em tempos até a pessoa abrir o aviso. */
+@keyframes app-invite-shake {
+  0%, 82%, 100% { transform: rotate(0); }
+  84% { transform: rotate(-14deg); }
+  87% { transform: rotate(12deg); }
+  90% { transform: rotate(-10deg); }
+  93% { transform: rotate(8deg); }
+  96% { transform: rotate(-4deg); }
+}
+.app-invite-shake { animation: app-invite-shake 3.5s ease-in-out infinite; }
+/* O balão aponta para o ícone. */
+.app-invite-bubble::before {
+  content: ""; position: absolute; left: -5px; top: 50%; translate: 0 -50%;
+  border-block: 5px solid transparent; border-right: 6px solid var(--primary);
+}
+@media (prefers-reduced-motion: reduce) { .app-invite-shake { animation: none; } }
