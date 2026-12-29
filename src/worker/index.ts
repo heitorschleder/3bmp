@@ -26,11 +26,13 @@ export interface Env {
   REALTIME_APP_SECRET?: string;
   TURN_KEY_ID?: string;
   TURN_KEY_SECRET?: string;
+  /** Chave da API do Klipy, para links do Klipy virarem GIF no chat. Opcional. */
+  KLIPY_API_KEY?: string;
   /** Só em desenvolvimento: aponta para o SFU local. */
   SFU_URL?: string;
 }
 
-const ROUTE = /^\/api\/(register|login|logout|me|room|files|avatars)(?:\/([^/]+))?$/;
+const ROUTE = /^\/api\/(register|login|logout|me|room|files|avatars|gif)(?:\/([^/]+))?$/;
 
 export default {
   async fetch(request, env) {
@@ -48,7 +50,7 @@ export default {
     const stored = kind === "files" || kind === "avatars";
     if (id && !stored) return fail(404, "Não encontrado.");
     // Ler (o próprio perfil, uma foto, um arquivo) é GET; o resto muda algo e é POST.
-    const read = kind === "me" || (stored && !!id);
+    const read = kind === "me" || kind === "gif" || (stored && !!id);
     if (kind === "room") {
       if (request.headers.get("Upgrade") !== "websocket") return fail(426, "Esperava um WebSocket.");
     } else if (request.method !== (read ? "GET" : "POST")) {

@@ -1,13 +1,13 @@
-import { HashIcon, ImagePlusIcon, LoaderCircleIcon, PencilIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { HashIcon, ImagePlusIcon, SmileIcon, LoaderCircleIcon, PencilIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { CHAT_TEXT_MAX, FILE_TYPES, TEXT_CHANNEL, isEmoji, type ChatChannel, type ChatMessage } from "../../shared/protocol";
+import { CHAT_TEXT_MAX, FILE_TYPES, TEXT_CHANNEL, type ChatChannel, type ChatMessage } from "../../shared/protocol";
 import { POWERS, isAdminOf, may } from "../../shared/powers";
 import { findMentions, typingMention } from "../../shared/mentions";
 import { Avatar, UserCard } from "./People";
-import { gifUrl, prepare, type Attachment, type ChatClient } from "../chat";
+import { EmojiPicker } from "./EmojiPicker";
+import { gifUrl, klipyGif, klipyLink, prepare, type Attachment, type ChatClient } from "../chat";
 import type { RoomClient } from "../room";
 
 /** Mensagens seguidas da mesma pessoa, com menos que isso entre elas, ficam no mesmo bloco. */
@@ -139,6 +139,7 @@ function Message({ message: m, grouped, mine, room }: { message: ChatMessage; gr
         )}
         {editing ? <EditBox message={m} chat={chat} onDone={() => setEditing(false)} />
           : gif ? <Picture src={gif} href={m.text.trim()} alt="GIF" />
+          : !m.file && !editing && klipyLink(m.text) ? <KlipyGif link={klipyLink(m.text)!} edited={!!m.edited} />
           : m.text && <Text text={m.text} edited={!!m.edited} room={room} />}
         {m.file && <FileView message={m} chat={chat} />}
         <Reactions message={m} room={room} />
@@ -208,47 +209,6 @@ async function react(chat: ChatClient, id: number, emoji: string) {
   } catch (e) {
     toast.error(e instanceof Error ? e.message : "Não foi possível reagir");
   }
-}
-
-const QUICK = ["👍", "😂", "❤️", "🔥", "😮", "😢", "💀", "🎯"];
-const MORE = [
-  "👎", "🤣", "😭", "😅", "🥲", "😎", "🤔", "👀", "😡", "🤯", "🥶", "😴",
-  "🙏", "👏", "💪", "🤝", "🫡", "🤡", "🗿", "🐐", "🧠", "💯", "✅", "❌",
-  "🎉", "🏆", "⚡", "💥", "🍻", "🍕", "🎮", "🔫", "💣", "🪖", "🇧🇷", "😈",
-];
-
-/** Emojis para reagir: os mais usados, mais alguns, e qualquer outro digitado (Win + . abre o seletor do Windows). */
-function EmojiPicker({ onPick, children }: { onPick(emoji: string): void; children: preact.ComponentChildren }) {
-  const [open, setOpen] = useState(false);
-  const [other, setOther] = useState("");
-  const pick = (e: string) => {
-    onPick(e);
-    setOpen(false);
-  };
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent side="top" align="end" className="grid w-auto gap-2 p-2" aria-label="Escolher emoji">
-        <div class="grid grid-cols-8 gap-0.5">
-          {[...QUICK, ...MORE].map((e) => (
-            <button key={e} type="button" aria-label={e} onClick={() => pick(e)}
-              class="grid size-8 place-items-center rounded-md text-xl hover:bg-accent">{e}</button>
-          ))}
-        </div>
-        <form class="flex gap-1" onSubmit={(ev) => {
-          ev.preventDefault();
-          const e = other.trim();
-          if (!isEmoji(e)) return void toast.error("Digite um emoji só");
-          setOther("");
-          pick(e);
-        }}>
-          <input value={other} onInput={(ev) => setOther(ev.currentTarget.value)} placeholder="Outro emoji" aria-label="Outro emoji"
-            class="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-ring/50" />
-          <Button type="submit" size="sm" variant="secondary" disabled={!other.trim()}>Reagir</Button>
-        </form>
-      </PopoverContent>
-    </Popover>
-  );
 }
 
 function Reactions({ message: m, room }: { message: ChatMessage; room: RoomClient }) {
@@ -326,6 +286,25 @@ function Text({ text, edited, room }: { text: string; edited?: boolean; room?: R
   );
 }
 
+/** Link do Klipy: mostra o link até o GIF chegar, e fica como link se não houver GIF. */
+function KlipyGif({ link, edited }: { link: string; edited: boolean }) {
+  const [gif, setGif] = useState<{ src: string; type: "image" | "video" } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void klipyGif(link).then((g) => alive && setGif(g));
+    return () => void (alive = false);
+  }, [link]);
+  if (!gif) return <Text text={link} edited={edited} />;
+  if (gif.type === "video") {
+    return (
+      <a href={link} target="_blank" rel="noopener noreferrer" class="mt-1 block w-fit">
+        <video src={gif.src} autoplay loop muted playsInline aria-label="GIF" class="h-auto max-h-80 w-auto max-w-full rounded-md" />
+      </a>
+    );
+  }
+  return <Picture src={gif.src} href={link} alt="GIF" />;
+}
+
 function FileView({ message: m, chat }: { message: ChatMessage; chat: ChatClient }) {
   const file = m.file!;
   const [gone, setGone] = useState(!file.id);
@@ -396,6 +375,17 @@ function Composer({ handle, room, channel, disabled, onSent }: {
     el.focus();
     el.setSelectionRange(at, at);
   }, [text]);
+  /** Põe um emoji onde está o cursor. */
+  const insertEmoji = (emoji: string) => {
+    const el = input.current;
+    const from = el?.selectionStart ?? text.length;
+    const to = el?.selectionEnd ?? text.length;
+    const next = text.slice(0, from) + emoji + text.slice(to);
+    if (next.length > CHAT_TEXT_MAX) return;
+    pendingCaret.current = from + emoji.length;
+    setText(next);
+    setCaret(from + emoji.length);
+  };
   const pick = (username: string) => {
     if (!typing) return;
     const before = `${text.slice(0, typing.start)}@${username} `;
@@ -530,6 +520,11 @@ function Composer({ handle, room, channel, disabled, onSent }: {
             e.preventDefault();
             void attach(file);
           }} />
+        <EmojiPicker onPick={insertEmoji} label="Pôr emoji na mensagem">
+          <Button type="button" variant="ghost" size="icon" aria-label="Emoji" title="Emoji" disabled={!!busy}>
+            <SmileIcon />
+          </Button>
+        </EmojiPicker>
         <Button type="submit" size="icon" aria-label="Enviar" title="Enviar"
           disabled={!!busy || disabled || (!text.trim() && !attachment)}>
           {busy === "sending" ? <LoaderCircleIcon className="animate-spin" /> : <SendHorizontalIcon />}

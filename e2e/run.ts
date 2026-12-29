@@ -492,8 +492,14 @@ try {
   const photoMsg = (page: Page) => said(page).filter({ hasText: "olha isso" });
   await photoMsg(ana).hover();
   await photoMsg(ana).getByRole("button", { name: "Reagir" }).click();
-  await ana.getByRole("dialog", { name: "Escolher emoji" }).getByRole("button", { name: "🔥" }).click();
+  // Busca em português: "fogo" acha 🔥, e Enter escolhe o primeiro.
+  const emojis = ana.getByRole("dialog", { name: "Escolher emoji" });
+  await emojis.getByRole("region", { name: "Bandeiras" }).getByRole("button", { name: "🇧🇷" }).waitFor({ state: "attached" });
+  await emojis.getByLabel("Buscar emoji").fill("fogo");
+  assert.equal(await emojis.getByRole("button").first().getAttribute("aria-label"), "🔥");
+  await emojis.getByLabel("Buscar emoji").press("Enter");
   await photoMsg(beto).getByRole("button", { name: "🔥 1: Ana" }).click();
+  console.log("  ok  seletor de emojis com a lista completa e busca em português");
   await photoMsg(caio).getByRole("button", { name: "🔥 2: Ana, Beto" }).waitFor();
   await photoMsg(ana).getByRole("button", { name: "🔥 2: Ana, Beto" }).click();
   await photoMsg(caio).getByRole("button", { name: "🔥 1: Beto" }).waitFor();

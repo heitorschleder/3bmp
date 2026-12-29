@@ -11,3 +11,5 @@ REALTIME_APP_SECRET=""
 # Opcional: TURN, para quem está em rede que bloqueia UDP.
 # TURN_KEY_ID=""
 # TURN_KEY_SECRET=""
+# Opcional: chave da API do Klipy (painel de parceiros do Klipy), para links do Klipy virarem GIF no chat.
+KLIPY_API_KEY=""

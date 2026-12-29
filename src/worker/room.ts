@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { klipyGif } from "./klipy";
 import {
   AVATAR_ID, AVATAR_MAX, CLOSE_BAD_REQUEST, CLOSE_FULL, CLOSE_KICKED, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT,
   FILE_ID, FILE_MAX, isEmoji, isChatChannel, isFileType, isLayer, isVoiceChannel,
@@ -85,6 +86,7 @@ export class Room extends DurableObject<Env> {
     const me = session.account.id;
     if (kind === "avatars") return id ? this.avatar(id) : this.upload(request, me, true);
     if (kind === "files") return id ? this.download(id) : this.upload(request, me, false);
+    if (kind === "gif") return klipyGif(new URL(request.url).searchParams.get("url"), this.env.KLIPY_API_KEY);
     return fail(404, "Não encontrado.");
   }
 

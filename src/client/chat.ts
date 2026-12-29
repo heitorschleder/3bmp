@@ -231,6 +231,26 @@ function videoSize(file: Blob) {
 }
 
 /** Link de página do GIPHY vira o link direto do GIF, para aparecer no chat. */
+/** Link do Klipy sozinho na mensagem (https://klipy.com/gifs/<nome>): o servidor acha o GIF pela API. */
+export function klipyLink(text: string) {
+  const url = URL.parse(text.trim());
+  if (!url || url.protocol !== "https:" || /\s/.test(text.trim())) return null;
+  return /^(www\.)?klipy\.com$/.test(url.hostname) && /^\/gifs\/[a-z0-9][a-z0-9-]*\/?$/i.test(url.pathname) ? url.href : null;
+}
+
+const klipyCache = new Map<string, Promise<{ src: string; type: "image" | "video" } | null>>();
+/** O GIF de um link do Klipy (uma consulta por link enquanto a página está aberta), ou null. */
+export function klipyGif(link: string) {
+  let found = klipyCache.get(link);
+  if (!found) {
+    found = fetch(`/api/gif?url=${encodeURIComponent(link)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    klipyCache.set(link, found);
+  }
+  return found;
+}
+
 export function gifUrl(text: string) {
   const url = URL.parse(text.trim());
   if (!url || url.protocol !== "https:" || /\s/.test(text.trim())) return null;
