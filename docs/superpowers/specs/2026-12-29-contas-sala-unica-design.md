@@ -68,7 +68,7 @@ O dono escolheu a 1.
 
 ### Sala única
 
-- A sala é o Durable Object `ROOMS.idFromName("3bmp")`. Começa com histórico
+- A sala é o Durable Object `ROOMS.idFromName("grupo")`. Começa com histórico
   vazio. As salas antigas ficam paradas e não são migradas.
 - Links antigos `/s/<id>` levam para `/` (redirecionamento no cliente e no
   Worker).

@@ -67,7 +67,7 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 /** A sala única do grupo. */
-export const theRoom = (env: Env) => env.ROOMS.get(env.ROOMS.idFromName("3bmp"));
+export const theRoom = (env: Env) => env.ROOMS.get(env.ROOMS.idFromName("grupo"));
 
 /** Relatos do navegador (ver src/client/report.ts): só vão para o log do Worker. */
 async function log(request: Request, env: Env, url: URL) {

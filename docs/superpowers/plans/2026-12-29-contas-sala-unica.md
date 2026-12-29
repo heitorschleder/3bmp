@@ -4,7 +4,7 @@
 
 **Goal:** Trocar as salas por link por uma sala única com contas (login e senha), cargos com poderes e moderação.
 
-**Architecture:** O Worker encaminha `/api/register|login|logout|me|room|files|avatars` para um único Durable Object (`ROOMS.idFromName("3bmp")`), que guarda contas e sessões no próprio SQLite e autentica pelo cookie. O WebSocket é aceito com o id da conta como tag (`ctx.acceptWebSocket(ws, [account])`). Tags ganham um campo `perms` (bits); poderes são verificados no servidor por funções puras em `src/shared/powers.ts`, que o cliente também usa para mostrar só o que a pessoa pode fazer.
+**Architecture:** O Worker encaminha `/api/register|login|logout|me|room|files|avatars` para um único Durable Object (`ROOMS.idFromName("grupo")`), que guarda contas e sessões no próprio SQLite e autentica pelo cookie. O WebSocket é aceito com o id da conta como tag (`ctx.acceptWebSocket(ws, [account])`). Tags ganham um campo `perms` (bits); poderes são verificados no servidor por funções puras em `src/shared/powers.ts`, que o cliente também usa para mostrar só o que a pessoa pode fazer.
 
 **Tech Stack:** Cloudflare Workers + Durable Objects (SQLite), WebCrypto (PBKDF2), Preact + signals, shadcn/ui, vitest (com `node:sqlite` simulando o `SqlStorage`), Playwright (e2e).
 
@@ -109,7 +109,7 @@
 - Delete: `src/worker/access.ts`, `test/access.test.ts`
 
 Pontos decididos:
-- Worker: `ROOM = env.ROOMS.get(env.ROOMS.idFromName("3bmp"))`. Rotas `/api/register|login|logout` (POST, Origin, rate limit `AUTH_LIMIT` 10/min por IP — renomeia `CREATE_LIMIT`), `/api/me` (GET), `/api/room` (WebSocket, Origin), `/api/files[/id]`, `/api/avatars[/id]`. O Worker passa o convite certo ao DO no header interno `X-Invite` e o admin em `X-Admin` só no register/login (o DO também lê `env` direto — use `env`, não headers).
+- Worker: `ROOM = env.ROOMS.get(env.ROOMS.idFromName("grupo"))`. Rotas `/api/register|login|logout` (POST, Origin, rate limit `AUTH_LIMIT` 10/min por IP — renomeia `CREATE_LIMIT`), `/api/me` (GET), `/api/room` (WebSocket, Origin), `/api/files[/id]`, `/api/avatars[/id]`. O Worker passa o convite certo ao DO no header interno `X-Invite` e o admin em `X-Admin` só no register/login (o DO também lê `env` direto — use `env`, não headers).
 - DO: lê cookie `sessao`; sem sessão válida → 401 (HTTP) ou fecha com `CLOSE_SIGNED_OUT`. `acceptWebSocket(server, [account.id])`. Conta `ADMIN_USERNAME` ganha Admin em register/login.
 - Moderação: `kick` (closeAll + fecha sockets da conta com `CLOSE_KICKED`), `move` (muda `voice.channel` no anexo, manda `moved` para a pessoa), `silence` (persiste; `Peer.silenced`; força `voice.muted`), `resetPassword` (fecha com `CLOSE_SIGNED_OUT`), `removeAccount` (`CLOSE_REMOVED`, `people.forget`), `edit`, `unsay` de outros, `bannerDrop`. Mudanças de conta disparam `accounts` para todos.
 - Limite de pessoas (`MAX_PEERS`) continua.
