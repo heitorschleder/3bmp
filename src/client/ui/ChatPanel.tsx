@@ -1,4 +1,4 @@
-import { HashIcon, ImagePlusIcon, LoaderCircleIcon, PencilIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { DownloadIcon, HashIcon, ImagePlusIcon, LoaderCircleIcon, PencilIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { CHAT_TEXT_MAX, FILE_TYPES, TEXT_CHANNEL, isEmoji, type ChatChannel, type ChatMessage } from "../../shared/protocol";
 import { POWERS, isAdminOf, may } from "../../shared/powers";
 import { Avatar } from "./People";
+import { DOWNLOAD_URL, offerDownload } from "../desktop";
 import { gifUrl, prepare, type Attachment, type ChatClient } from "../chat";
 import type { RoomClient } from "../room";
 
@@ -68,6 +69,14 @@ export function ChatPanel({ room, channel }: { room: RoomClient; channel: ChatCh
           <XIcon />
         </Button>
       </header>
+      {offerDownload && (
+        <div class="flex justify-end border-b px-3 py-1.5">
+          <a href={DOWNLOAD_URL} title="Baixar o 3BMP para Windows"
+            class="flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            <DownloadIcon className="size-3.5" aria-hidden />Aqui galhofinha teu aplicativo
+          </a>
+        </div>
+      )}
 
       <div ref={list} role="log" aria-label="Mensagens" class="min-h-0 flex-1 overflow-y-auto py-2"
         onScroll={(e) => {
