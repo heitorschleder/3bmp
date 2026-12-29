@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { Chat } from "../src/worker/chat.ts";
+import { Chat } from "../../src/worker/chat.ts";
 import { memorySql } from "./sql.ts";
 
 const mine = (me: string) => (author: string) => author === me;

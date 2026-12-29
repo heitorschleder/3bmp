@@ -1,5 +1,3 @@
-import { CLOSE_BAD_LINK, ROOM_ID } from "../shared/protocol";
-import { createRoomId, isRoomId, same, type Keys } from "./access";
 import type { Room } from "./room";
 import { usage, type Usage } from "./usage";
 
@@ -15,12 +13,15 @@ export interface Env {
   USAGE_RESET_DAY?: string;
   /** Minutos sem falar até alguém sair sozinho do canal de voz. */
   VOICE_IDLE_MINUTES?: string;
-  CREATE_LIMIT: RateLimit;
+  AUTH_LIMIT: RateLimit;
   LOG_LIMIT: RateLimit;
   MAX_PEERS: string;
+  /** Código de convite, pedido para criar uma conta. */
   ROOM_PASSWORD?: string;
   /** Só em desenvolvimento e testes: substitui a ROOM_PASSWORD. Nunca é definida no deploy. */
   DEV_ROOM_PASSWORD?: string;
+  /** Usuário que ganha a tag Admin ao se cadastrar ou entrar. */
+  ADMIN_USERNAME?: string;
   REALTIME_APP_ID?: string;
   REALTIME_APP_SECRET?: string;
   TURN_KEY_ID?: string;
@@ -29,56 +30,44 @@ export interface Env {
   SFU_URL?: string;
 }
 
+const ROUTE = /^\/api\/(register|login|logout|me|room|files|avatars)(?:\/([^/]+))?$/;
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const password = env.DEV_ROOM_PASSWORD || env.ROOM_PASSWORD;
-    const secret = env.REALTIME_APP_SECRET;
-    // Sem senha configurada ninguém entra: melhor que publicar aberto sem querer.
-    if (!password || !secret) {
+    // Sem código de convite configurado ninguém entra: melhor que publicar aberto sem querer.
+    if (!(env.DEV_ROOM_PASSWORD || env.ROOM_PASSWORD) || !env.REALTIME_APP_SECRET) {
       console.error("Faltam ROOM_PASSWORD ou REALTIME_APP_SECRET");
       return fail(503, "O servidor ainda não foi configurado.");
     }
-    const keys = { password, secret };
-    if (url.pathname === "/api/rooms" && request.method === "POST") return create(request, env, keys);
     if (url.pathname === "/api/log" && request.method === "POST") return log(request, env, url);
     if (url.pathname === "/api/usage" && request.method === "GET") return Response.json(await usage(env).status());
 
-    const [, id, files] = url.pathname.match(/^\/api\/rooms\/([^/]+)(\/(?:files|avatars)(?:\/[^/]+)?)?$/) ?? [];
-    if (!id || !ROOM_ID.test(id)) return fail(404, "Não encontrado.");
-    if (files) return file(request, env, keys, id, url);
-    if (request.headers.get("Upgrade") !== "websocket") return fail(426, "Esperava um WebSocket.");
-    // Outros sites não podem usar a sala (e a sua franquia) pelo navegador do visitante.
-    const origin = request.headers.get("Origin");
-    if (!origin || URL.parse(origin)?.host !== url.host) return fail(403, "Origem não permitida.");
-    if (!(await isRoomId(id, keys))) return refuse();
-    return env.ROOMS.get(env.ROOMS.idFromName(id)).fetch(request);
+    const [, kind, id] = url.pathname.match(ROUTE) ?? [];
+    if (!kind) return fail(404, "Não encontrado.");
+    const stored = kind === "files" || kind === "avatars";
+    if (id && !stored) return fail(404, "Não encontrado.");
+    // Ler (o próprio perfil, uma foto, um arquivo) é GET; o resto muda algo e é POST.
+    const read = kind === "me" || (stored && !!id);
+    if (kind === "room") {
+      if (request.headers.get("Upgrade") !== "websocket") return fail(426, "Esperava um WebSocket.");
+    } else if (request.method !== (read ? "GET" : "POST")) {
+      return fail(405, "Método não permitido.");
+    }
+    // Outros sites não podem agir pela sala (e pela sua franquia) com o cookie do visitante.
+    if (!read && URL.parse(request.headers.get("Origin") ?? "")?.host !== url.host) return fail(403, "Origem não permitida.");
+    if (kind === "register" || kind === "login") {
+      const ip = request.headers.get("CF-Connecting-IP") ?? "local";
+      if (!(await env.AUTH_LIMIT.limit({ key: ip })).success) {
+        return fail(429, "Muitas tentativas. Espere um minuto e tente de novo.");
+      }
+    }
+    return theRoom(env).fetch(request);
   },
 } satisfies ExportedHandler<Env>;
 
-/**
- * Arquivos do chat. Ler só exige o link da sala (é o que a tag <img> consegue
- * mandar); enviar exige também estar na sala.
- */
-async function file(request: Request, env: Env, keys: Keys, id: string, url: URL) {
-  const upload = /\/(files|avatars)$/.test(url.pathname);
-  if (upload ? request.method !== "POST" : request.method !== "GET") return fail(405, "Método não permitido.");
-  if (upload && URL.parse(request.headers.get("Origin") ?? "")?.host !== url.host) return fail(403, "Origem não permitida.");
-  if (!(await isRoomId(id, keys))) return fail(404, "Não encontrado.");
-  return env.ROOMS.get(env.ROOMS.idFromName(id)).fetch(request);
-}
-
-async function create(request: Request, env: Env, keys: Keys) {
-  const ip = request.headers.get("CF-Connecting-IP") ?? "local";
-  if (!(await env.CREATE_LIMIT.limit({ key: ip })).success) {
-    return fail(429, "Muitas tentativas. Espere um minuto e tente de novo.");
-  }
-  const body = (await request.json().catch(() => null)) as { password?: unknown } | null;
-  if (typeof body?.password !== "string" || !(await same(body.password, keys.password))) {
-    return fail(401, "Senha incorreta.");
-  }
-  return Response.json({ id: await createRoomId(keys) });
-}
+/** A sala única do grupo. */
+export const theRoom = (env: Env) => env.ROOMS.get(env.ROOMS.idFromName("3bmp"));
 
 /** Relatos do navegador (ver src/client/report.ts): só vão para o log do Worker. */
 async function log(request: Request, env: Env, url: URL) {
@@ -91,11 +80,3 @@ async function log(request: Request, env: Env, url: URL) {
 }
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
-
-/** O navegador esconde o status HTTP de um WebSocket recusado; o código de fechamento ele mostra. */
-function refuse() {
-  const { 0: client, 1: server } = new WebSocketPair();
-  server.accept();
-  server.close(CLOSE_BAD_LINK, "link inválido");
-  return new Response(null, { status: 101, webSocket: client });
-}

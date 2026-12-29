@@ -12,7 +12,7 @@
     "dev:cloudflare": "vite",
     "build": "npm run typecheck && vite build",
     "deploy": "npm run build && wrangler deploy",
-    "typecheck": "tsc && tsc -p src/worker",
+    "typecheck": "tsc && tsc -p src/worker && tsc -p test/worker",
     "test": "vitest run",
     "test:e2e": "node e2e/run.ts",
     "test:e2e:cloudflare": "E2E_SFU=cloudflare node e2e/run.ts"

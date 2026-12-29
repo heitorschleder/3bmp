@@ -14,6 +14,9 @@ if (shots) mkdirSync(shots, { recursive: true });
 const cloud = process.env.E2E_SFU === "cloudflare";
 const password = cloud ? crypto.randomUUID() : "3bmp";
 process.env.E2E_ROOM_PASSWORD = password;
+process.env.ADMIN_USERNAME = "ana";
+process.env.E2E_FRESH = "1";
+const secret = (nick: string) => `senha-de-${nick.toLowerCase()}`;
 // Portas próprias, para o teste rodar mesmo com o `npm run dev` aberto.
 process.env.SFU_PORT = "8791";
 const server = await createServer({ mode: cloud ? "development" : "offline", server: { port: 5397, strictPort: true }, logLevel: "warn" });
@@ -29,7 +32,8 @@ const browser = await chromium.launch({
 });
 const problems: string[] = [];
 
-async function person(nick: string, url: string): Promise<Page> {
+/** Abre o site num navegador novo (sem login) com os ganchos de teste. */
+async function open(nick: string, url = base): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => problems.push(`${nick}: ${e.message}`));
@@ -71,18 +75,39 @@ async function person(nick: string, url: string): Promise<Page> {
     w.RTCPeerConnection = class extends RTCPeerConnection { constructor(c?: RTCConfiguration) { super(c); w.pcs.push(this); } };
   });
   await page.goto(url);
-  await page.getByLabel("Nickname").fill(nick);
-  const field = page.getByLabel("Senha para criar salas");
-  if (await field.count()) {
-    await field.fill("errada");
-    await page.locator("form button").click();
-    await page.getByText("Senha incorreta").waitFor();
-    if (shots) await page.screenshot({ path: `${shots}/1-entrada.png` });
-    await field.fill(password);
-  }
-  await page.locator("form button").click();
-  await page.getByRole("list", { name: /na sala/i }).getByRole("listitem").filter({ hasText: `${nick} (você)` }).waitFor();
   return page;
+}
+
+const inRoom = (page: Page, nick: string) =>
+  page.getByRole("list", { name: /na sala/i }).getByRole("listitem").filter({ hasText: `${nick} (você)` }).waitFor();
+
+/** Cria a conta com o código de convite e entra na sala. A primeira tenta antes um código errado. */
+async function person(nick: string, url = base, wrongFirst = false): Promise<Page> {
+  const page = await open(nick, url);
+  await page.getByRole("tab", { name: "Criar conta" }).click();
+  await page.getByLabel("Usuário").fill(nick.toLowerCase());
+  await page.getByLabel("Apelido").fill(nick);
+  await page.getByLabel("Senha", { exact: true }).fill(secret(nick));
+  const invite = page.getByLabel("Código de convite");
+  const submit = page.locator("form").getByRole("button", { name: "Criar conta e entrar" });
+  if (wrongFirst) {
+    await invite.fill("errado");
+    await submit.click();
+    await page.getByText("Código de convite incorreto").waitFor();
+    if (shots) await page.screenshot({ path: `${shots}/1-entrada.png` });
+  }
+  await invite.fill(password);
+  await submit.click();
+  await inRoom(page, nick);
+  return page;
+}
+
+/** Entra com usuário e senha numa página que está na tela de login. */
+async function signIn(page: Page, nick: string, pass = secret(nick)) {
+  await page.getByLabel("Usuário").fill(nick.toLowerCase());
+  await page.getByLabel("Senha", { exact: true }).fill(pass);
+  await page.locator("form").getByRole("button", { name: "Entrar" }).click();
+  await inRoom(page, nick);
 }
 
 async function until<T>(what: string, read: () => Promise<T>, ok: (v: T) => boolean, ms = 20_000): Promise<T> {
@@ -132,12 +157,10 @@ try {
     <script>let n=0;(function f(){n++;t.textContent="quadro "+n;b.style.left=n*5%1000+"px";requestAnimationFrame(f)})()</script>`);
 
   console.log("Entrada");
-  const ana = await person("Ana", base);
-  const link = ana.url();
-  assert.match(link, /\/s\/[a-z0-9]{24}$/);
+  const ana = await person("Ana", base, true);
   if (shots) await ana.screenshot({ path: `${shots}/2-vazia.png` });
-  const beto = await person("Beto", link);
-  const caio = await person("Caio", link);
+  const beto = await person("Beto");
+  const caio = await person("Caio");
   await until("três pessoas na sala", () => ana.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 3);
   const chimes = (page: Page) => page.evaluate(() => (window as any).chimes as string[]);
   await until("Ana ouve o som de entrada de Beto e Caio", () => chimes(ana), (c) => c.length === 2 && c.every((k) => k === "join"));
@@ -328,7 +351,8 @@ try {
   await card.getByRole("slider", { name: "Volume da voz de Ana" }).fill("1.5");
   await card.getByText("150%").waitFor();
   if (shots) await beto.screenshot({ path: `${shots}/14-cartao.png` });
-  await until("volume acima de 100% passa pelo ganho", () => beto.evaluate(() => localStorage.getItem("voiceVolume:Ana")), (v) => v === "1.5");
+  await until("volume acima de 100% fica salvo pela conta de Ana", () => beto.evaluate(() =>
+    Object.keys(localStorage).filter((k) => k.startsWith("voiceVolume:")).map((k) => localStorage.getItem(k))), (v) => v.length === 1 && v[0] === "1.5");
   await card.getByRole("button", { name: "Silenciar Ana só para mim" }).click();
   await card.getByText("0%", { exact: true }).first().waitFor();
   await card.getByRole("button", { name: "Voltar a ouvir Ana" }).click();
@@ -423,18 +447,16 @@ try {
   await beto.getByRole("button", { name: "Apagar mensagem" }).first().click();
   await until("mensagem apagada some para todos", () => said(caio).filter({ hasText: "olá, pessoal" }).count(), (n) => n === 0);
   // Quem chega depois vê o histórico.
-  const duda = await person("Duda", link);
+  const duda = await person("Duda");
   await duda.getByRole("button", { name: /^bate-papo/ }).click();
   await until("Duda vê o histórico", () => said(duda).count(), (n) => n === 2);
   await duda.context().close();
-  const refused = await beto.evaluate(async () => {
-    const r = await fetch(location.pathname.replace("/s/", "/api/rooms/") + "/files", {
-      method: "POST", headers: { "Content-Type": "image/gif", "X-Token": crypto.randomUUID() }, body: "GIF89a",
-    });
-    return r.status;
-  });
-  assert.equal(refused, 403, "quem não está na sala não envia arquivo");
-  console.log("  ok  envio de quem não está na sala é recusado");
+  const outsider = await Promise.all([
+    fetch(`${base}/api/files`, { method: "POST", headers: { Origin: base, "Content-Type": "image/gif" }, body: "GIF89a" }),
+    fetch(base + image.src),
+  ]);
+  assert.deepEqual(outsider.map((r) => r.status), [401, 401], "sem login não se envia nem se vê arquivo");
+  console.log("  ok  sem login, arquivos são recusados (envio e leitura)");
   await until("Ana saiu da lista de Duda", () => ana.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 3);
 
   console.log("Perfis, tags e aviso");
@@ -479,61 +501,167 @@ try {
   await until("Ana vê a tag em Caio, na lista", () => ana.getByRole("list", { name: /na sala/i }).getByTitle("Sniper").count(), (n) => n === 2);
   if (shots) await beto.screenshot({ path: `${shots}/12-perfis.png` });
 
-  await ana.getByRole("button", { name: "Aviso", exact: true }).click();
-  await ana.getByLabel("Texto do aviso").fill("Partida em 5 minutos, entrem no canal Partida");
-  await ana.getByRole("button", { name: "Mandar aviso" }).click();
-  await beto.getByRole("status", { name: "Aviso" }).getByText("Partida em 5 minutos").waitFor();
-  console.log("  ok  aviso de Ana aparece no topo para Beto");
+  const announce = async (page: Page, text: string) => {
+    await page.getByRole("button", { name: "Aviso", exact: true }).click();
+    await page.getByLabel("Texto do aviso").fill(text);
+    await page.getByRole("button", { name: "Mandar aviso" }).click();
+  };
+  const bannerText = (page: Page, text: string) => page.getByRole("status", { name: "Aviso" }).getByText(text);
+  await announce(beto, "Partida em 5 minutos, entrem no canal Partida");
+  await bannerText(ana, "Partida em 5 minutos").waitFor();
+  console.log("  ok  aviso de Beto aparece no topo para Ana");
   await until("trombeta toca para Beto e para Ana", async () => [
     (await chimes(beto)).filter((k) => k === "fanfare").length, (await chimes(ana)).filter((k) => k === "fanfare").length,
   ], (v) => v[0] === 1 && v[1] === 1);
-  await ana.getByRole("button", { name: "Aviso", exact: true }).click();
-  await ana.getByText("Você pode mandar outro em 10 minutos").waitFor();
-  assert.equal(await ana.getByRole("button", { name: "Mandar aviso" }).isDisabled(), true);
-  await ana.keyboard.press("Escape");
-  await caio.getByRole("button", { name: "Aviso", exact: true }).click();
-  await caio.getByLabel("Texto do aviso").fill("GG pessoal");
-  await caio.getByRole("button", { name: "Mandar aviso" }).click();
+  await beto.getByRole("button", { name: "Aviso", exact: true }).click();
+  await beto.getByText("Você pode mandar outro em 10 minutos").waitFor();
+  assert.equal(await beto.getByRole("button", { name: "Mandar aviso" }).isDisabled(), true);
+  await beto.keyboard.press("Escape");
+  await announce(caio, "GG pessoal");
   await beto.getByText("+1 na fila").waitFor();
   if (shots) await beto.screenshot({ path: `${shots}/13-aviso.png` });
-  await beto.getByRole("status", { name: "Aviso" }).getByText("GG pessoal").waitFor({ timeout: 40_000 });
-  console.log("  ok  a fila anda: o aviso de Caio entra depois de 30 s");
+  // Ana (Admin) não espera e passa na frente da fila; depois derruba o aviso no ar.
+  await announce(ana, "Urgente: troquem de servidor");
+  await beto.getByText("+2 na fila").waitFor();
+  await ana.getByRole("status", { name: "Aviso" }).getByRole("button", { name: "Derrubar" }).click();
+  await bannerText(beto, "Urgente: troquem de servidor").waitFor();
+  console.log("  ok  aviso do Admin fura a fila e o aviso no ar pode ser derrubado");
   await until("e toca de novo quando o próximo entra", async () => (await chimes(beto)).filter((k) => k === "fanfare").length, (n) => n === 2);
+  await ana.getByRole("status", { name: "Aviso" }).getByRole("button", { name: "Derrubar" }).click();
+  await bannerText(beto, "GG pessoal").waitFor();
+  console.log("  ok  depois vem o de Caio, na ordem");
+
+  console.log("Cargos e moderação");
+  const cardOf = (page: Page, nick: string) => page.getByRole("dialog", { name: `Cartão de ${nick}` });
+  const openCard = async (page: Page, nick: string) => {
+    await page.locator("aside").getByRole("button", { name: new RegExp(`^${nick}`) }).first().click();
+    return cardOf(page, nick);
+  };
+  // Ana cria o cargo Moderador (silenciar) e dá a Beto.
+  let c = await openCard(ana, "Beto");
+  await c.getByRole("button", { name: "Tag" }).click();
+  await c.getByLabel("Nome da tag nova").fill("Moderador");
+  await c.getByRole("radio", { name: "Cor #0090ff" }).click();
+  await c.getByLabel("Silenciar").check();
+  await c.getByRole("button", { name: "Criar e pôr o cargo" }).click();
+  await c.getByRole("button", { name: "Tirar a tag Moderador" }).waitFor();
+  if (shots) await ana.screenshot({ path: `${shots}/15-cargo.png` });
+  await ana.keyboard.press("Escape");
+  c = await openCard(beto, "Beto");
+  assert.equal(await c.getByRole("button", { name: "Tirar a tag Moderador" }).count(), 0, "Beto não tira o próprio cargo");
+  await beto.keyboard.press("Escape");
+  c = await openCard(beto, "Ana");
+  assert.equal(await c.getByRole("region", { name: "Moderação" }).count(), 0, "Beto não modera Ana (Admin)");
+  await beto.keyboard.press("Escape");
+  console.log("  ok  cargo criado; Beto não mexe no próprio cargo nem modera a Admin");
+
+  // Beto silencia Caio num canal de voz.
+  await beto.getByRole("button", { name: /^Geral/ }).click();
+  await caio.getByRole("button", { name: /^Geral/ }).click();
+  await beto.getByText("Conectado em Geral").waitFor();
+  await caio.getByText("Conectado em Geral").waitFor();
+  await until("Beto ouve Caio", () => hearing(beto), (l) => l.length === 1 && l[0]! > 0.05);
+  c = await openCard(beto, "Caio");
+  await c.getByRole("button", { name: "Silenciar para todos" }).click();
+  await beto.keyboard.press("Escape");
+  await caio.getByRole("button", { name: "Microfone silenciado pela moderação" }).waitFor();
+  assert.equal(await caio.getByRole("button", { name: "Microfone silenciado pela moderação" }).isDisabled(), true);
+  await until("ninguém ouve Caio silenciado", () => hearing(beto), (l) => l.length === 0);
+  await caio.reload();
+  await inRoom(caio, "Caio");
+  await caio.getByRole("button", { name: /^Geral/ }).click();
+  await caio.getByText("Conectado em Geral").waitFor();
+  await caio.getByRole("button", { name: "Microfone silenciado pela moderação" }).waitFor();
+  console.log("  ok  Caio silenciado continua travado depois de recarregar");
+  await until("Ana vê Caio em Geral", () => inChannel(ana, "Geral"), (l) => l.some((t) => t.includes("Caio")));
+  if (shots) await beto.screenshot({ path: `${shots}/16-silenciado.png` });
+  c = await openCard(ana, "Caio");
+  await c.getByRole("button", { name: "Tirar silêncio" }).click();
+  await caio.getByRole("button", { name: "Ligar microfone" }).waitFor();
+  await caio.getByRole("button", { name: "Ligar microfone" }).click();
+  await until("Beto volta a ouvir Caio", () => hearing(beto), (l) => l.length === 1 && l[0]! > 0.05);
+  // Ana move Caio para Partida.
+  await c.getByLabel("Mover Caio para").selectOption("Partida");
+  await ana.keyboard.press("Escape");
+  await caio.getByText("Conectado em Partida").waitFor();
+  await until("Beto vê Caio em Partida e para de ouvi-lo", async () => ({
+    partida: await inChannel(beto, "Partida"), hearing: (await hearing(beto)).length,
+  }), (v) => v.partida.length === 1 && v.partida[0]!.includes("Caio") && v.hearing === 0);
+  await caio.getByRole("button", { name: "Sair do canal de voz" }).click();
+  await beto.getByRole("button", { name: "Sair do canal de voz" }).click();
+
+  // Ana edita a mensagem de Caio; Caio vê "(editada)".
+  await ana.getByRole("button", { name: /^bate-papo/ }).click();
+  await photoMsg(ana).hover();
+  await photoMsg(ana).getByRole("button", { name: "Editar mensagem" }).click();
+  await ana.getByLabel("Novo texto da mensagem").fill("olha isso aqui");
+  await ana.getByLabel("Novo texto da mensagem").press("Enter");
+  if (!(await caio.getByRole("region", { name: "bate-papo" }).count())) await caio.getByRole("button", { name: /^bate-papo/ }).click();
+  await said(caio).filter({ hasText: "olha isso aqui(editada)" }).waitFor();
+  console.log("  ok  Admin edita a mensagem de outro e todos veem (editada)");
+
+  // Duda esqueceu a senha: Ana gera outra pela lista de contas, e Duda entra com ela.
+  await ana.getByRole("button", { name: "Contas" }).click();
+  await ana.getByRole("list", { name: "Todas as contas" }).getByRole("button", { name: /^Duda/ }).click();
+  await cardOf(ana, "Duda").getByRole("button", { name: "Gerar senha nova" }).click();
+  const fresh = await cardOf(ana, "Duda").locator("code").textContent();
+  assert.match(fresh ?? "", /^[a-z2-9]{12}$/);
+  await ana.keyboard.press("Escape");
+  await ana.keyboard.press("Escape");
+  const duda2 = await open("Duda");
+  await duda2.getByLabel("Usuário").fill("duda");
+  await duda2.getByLabel("Senha", { exact: true }).fill(secret("Duda"));
+  await duda2.locator("form").getByRole("button", { name: "Entrar" }).click();
+  await duda2.getByText("Usuário ou senha incorretos").waitFor();
+  await signIn(duda2, "Duda", fresh!);
+  console.log("  ok  senha antiga recusada, senha nova gerada pelo Admin entra");
+  await duda2.context().close();
+
+  // A mesma conta em outra aba fecha a primeira.
+  const caio2 = await caio.context().newPage();
+  await caio2.goto(base);
+  await inRoom(caio2, "Caio");
+  await caio.getByText("Você abriu a sala em outra aba").waitFor();
+  await caio2.close();
+  await caio.getByRole("button", { name: "Entrar de novo" }).click();
+  await inRoom(caio, "Caio");
+  console.log("  ok  outra aba da mesma conta substitui a primeira");
+
+  // Ana tira Caio da sala: ele volta para o login com o motivo.
+  c = await openCard(ana, "Caio");
+  await c.getByRole("button", { name: "Tirar da sala" }).click();
+  await caio.getByText("Você foi tirado da sala").waitFor();
+  await caio.getByRole("tab", { name: "Entrar" }).waitFor();
+  if (shots) await caio.screenshot({ path: `${shots}/17-tirado.png` });
+  await until("Caio some da sala e vai para Fora da sala", () => beto.locator('[aria-label="Fora da sala"]').getByText("Caio").count(), (n) => n === 1);
+  console.log("  ok  Admin tira Caio da sala e a sessão dele acaba");
 
   console.log("Saída");
-  await ana.getByRole("button", { name: "Sair" }).click();
-  await until("Ana saiu da lista", () => beto.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 2);
+  await ana.getByRole("button", { name: "Sair", exact: true }).click();
+  await ana.getByRole("tab", { name: "Entrar" }).waitFor();
+  await until("Ana saiu da lista", () => beto.getByRole("list", { name: /na sala/i }).getByRole("listitem").count(), (n) => n === 1);
   await until("Beto ouve o som de saída", () => chimes(beto), (c) => c.at(-1) === "leave");
 
   console.log("Proteções");
-  const codes = await beto.evaluate(async (pw) => {
-    const { id } = await (await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ password: pw }) })).json();
-    const join = (nick: string) => new Promise<number>((done) => {
-      const ws = new WebSocket(`ws://${location.host}/api/rooms/${id}`);
-      ws.onopen = () => ws.send(JSON.stringify({ t: "hello", nick, token: crypto.randomUUID() }));
-      ws.onmessage = (e) => JSON.parse(e.data).t === "welcome" && done(0);
-      ws.onclose = (e) => done(e.code);
-    });
-    const out = [await join("   ")];
-    for (let i = 0; i < 21; i++) out.push(await join(`p${i}`));
-    return out;
-  }, password);
-  assert.equal(codes[0], 4003, "nickname vazio é recusado");
-  assert.deepEqual(codes.slice(1, 21), Array(20).fill(0), "20 pessoas entram");
-  assert.equal(codes[21], 4002, "a 21ª encontra a sala cheia");
-  const forged = await browser.newPage();
-  await forged.goto(link.slice(0, -1) + (link.endsWith("a") ? "b" : "a"));
-  await forged.getByLabel("Nickname").fill("Intruso");
-  await forged.locator("form button").click();
-  await forged.getByText("Este link não vale mais").waitFor();
-  console.log("  ok  link inventado não abre sala");
+  const visitor = await open("Visitante", `${base}/s/abc123`);
+  await visitor.getByRole("tab", { name: "Entrar" }).waitFor();
+  assert.equal(new URL(visitor.url()).pathname, "/", "link antigo vira o endereço único");
+  const anonymous = await visitor.evaluate(() => new Promise<number>((done) => {
+    const ws = new WebSocket(`ws://${location.host}/api/room`);
+    ws.onopen = () => ws.send(JSON.stringify({ t: "hello" }));
+    ws.onclose = (e) => done(e.code);
+  }));
+  assert.equal(anonymous, 4007, "sem sessão, a sala recusa");
+  await visitor.context().close();
+  assert.equal((await fetch(`${base}/api/me`)).status, 401, "sem cookie não há perfil");
+  console.log("  ok  sem sessão a sala recusa, e link antigo leva ao início");
   const { get } = await import("node:http");
   const foreign = await new Promise((done, fail) =>
-    get(link.replace("/s/", "/api/rooms/"), {
+    get(`${base}/api/room`, {
       headers: { Connection: "Upgrade", Upgrade: "websocket", Origin: "https://outro.example", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==" },
     }, (r) => done(r.statusCode)).on("upgrade", () => done(101)).on("error", fail));
   assert.notEqual(foreign, 101, "outro site não abre a sala");
-  console.log("  ok  nickname vazio, sala cheia e origem externa recusados", foreign);
+  console.log("  ok  origem externa recusada", foreign);
 
   console.log("Limite mensal");
   // Outro servidor, com o teto em zero: ninguém começa a transmitir.

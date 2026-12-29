@@ -1,6 +1,6 @@
 # 3BMP
 
-Compartilhamento de tela do 3º Batalhão Marreta Preta, feito para gastar o mínimo. Roda no navegador, e quem tem o link entra só com um nickname.
+Compartilhamento de tela do 3º Batalhão Marreta Preta, feito para gastar o mínimo. Roda no navegador, numa sala única com contas: cada pessoa cria a sua com o código de convite do grupo e depois entra com usuário e senha.
 
 ## Rodar
 
@@ -8,20 +8,20 @@ Precisa do Node 22 (`nvm use`).
 
 ```sh
 npm install
-npm run dev               # tudo local, sem conta (senha para criar salas: 3bmp)
+npm run dev               # tudo local, sem Cloudflare (convite: 3bmp, admin: usuário "admin")
 npm run dev:cloudflare    # vídeo pela Cloudflare, precisa do .dev.vars
 npm test                  # testes de unidade
 npm run test:e2e          # três Chromes numa sala, com vídeo de verdade
 ```
 
-Para testar sozinho, abra o link da sala em duas janelas. Para expor o servidor local por um túnel (`cloudflared tunnel --url http://localhost:5173`), troque a senha: `DEV_ROOM_PASSWORD=outra npm run dev`. Em outros aparelhos a captura exige HTTPS, então faça o deploy.
+Para testar sozinho, crie duas contas em duas janelas anônimas (o login fica num cookie). Para expor o servidor local por um túnel (`cloudflared tunnel --url http://localhost:5173`), troque o convite: `DEV_ROOM_PASSWORD=outra npm run dev`. Em outros aparelhos a captura exige HTTPS, então faça o deploy.
 
 O SFU de desenvolvimento só prova que tudo funciona. Para medir qualidade e latência, use a Cloudflare.
 
 ## Usar a Cloudflare
 
 1. No painel da Cloudflare, crie um app em **Realtime > SFU**. Anote o App ID e o token.
-2. `cp dev.vars.example .dev.vars`, preencha os dois valores e escolha a `ROOM_PASSWORD`.
+2. `cp dev.vars.example .dev.vars`, preencha os dois valores e escolha a `ROOM_PASSWORD` (o código de convite) e o `ADMIN_USERNAME`.
 3. `npm run dev:cloudflare`
 
 ## Publicar
@@ -30,15 +30,24 @@ O SFU de desenvolvimento só prova que tudo funciona. Para medir qualidade e lat
 npx wrangler login
 npm run deploy
 npx wrangler secret put ROOM_PASSWORD
+npx wrangler secret put ADMIN_USERNAME
 npx wrangler secret put REALTIME_APP_ID
 npx wrangler secret put REALTIME_APP_SECRET
 ```
 
 Opcional, para quem está em rede que bloqueia UDP: crie uma chave em **Realtime > TURN** e cadastre `TURN_KEY_ID` e `TURN_KEY_SECRET` do mesmo jeito.
 
-O vídeo conta na franquia da sua conta (1.000 GB por mês, depois US$ 0,05 por GB), por isso criar salas exige a `ROOM_PASSWORD`. Use uma senha longa. Quem recebe o link entra sem senha, e o link continua valendo até você trocar a senha. Sem `ROOM_PASSWORD` configurada, o servidor recusa tudo.
+O vídeo conta na franquia da sua conta (1.000 GB por mês, depois US$ 0,05 por GB), por isso só entra quem tem conta, e criar conta exige o código de convite (`ROOM_PASSWORD`). Use um código longo. Trocar o código não derruba ninguém: só muda o que se pede para criar contas novas. Sem `ROOM_PASSWORD` configurada, o servidor recusa tudo.
 
-O limite por sala é `MAX_PEERS`, no `wrangler.jsonc`.
+O `ADMIN_USERNAME` ganha a tag Admin quando a conta é criada ou entra. Ele é um *secret* para não aparecer no repositório: crie essa conta logo depois do primeiro deploy, antes de passar o convite.
+
+O limite de pessoas conectadas é `MAX_PEERS`, no `wrangler.jsonc`.
+
+### Contas
+
+O endereço é sempre o mesmo, e links antigos (`/s/...`) levam para ele. O usuário é o login e não muda; o apelido é o nome na sala, e cada um troca o seu (e a foto e a senha) no próprio cartão. Dois não podem ter o mesmo apelido.
+
+As senhas ficam só como PBKDF2-SHA256 com sal, no SQLite do Durable Object. O login dura 90 dias por navegador, num cookie `HttpOnly`, e é renovado quando usado. Cinco senhas erradas seguidas bloqueiam o usuário por 15 minutos. Não há e-mail: quem esquecer a senha pede a quem gerencia contas, que gera uma nova pelo cartão (ou pela lista **Contas**, no rodapé). Fotos e arquivos do chat só abrem com login.
 
 ### Teto mensal de tráfego
 
@@ -54,30 +63,43 @@ Quem passa `VOICE_IDLE_MINUTES` (30 por padrão, no `wrangler.jsonc`) sem falar 
 
 No botão de teclado, ao lado do microfone, dá para definir um atalho para ligar e desligar o microfone (só funciona com a janela do 3BMP em foco: com o jogo em primeiro plano o navegador não recebe as teclas), ligar ou desligar a supressão de ruído (ligada por padrão, com o isolamento de voz do navegador onde existir) e os sons de quando alguém entra ou sai da sala ou do seu canal, e a trombeta de quando entra um aviso no topo.
 
-Clicar em alguém abre o cartão da pessoa: volume da voz dela só para você (de 0 a 200%), as tags e, no seu cartão, a foto de perfil. A foto fica no navegador e é reenviada a cada entrada; a sala guarda pelo hash do conteúdo.
+Clicar em alguém abre o cartão da pessoa: volume da voz dela só para você (de 0 a 200%), as tags e os cargos, as ações de moderação que você pode usar e, no seu cartão, apelido, foto e senha. Quem não está conectado aparece em **Fora da sala**, no fim da lista.
 
-### Tags e avisos
+### Tags, cargos e avisos
 
-Qualquer pessoa cria tags com nome e cor e põe em qualquer um, pelo cartão. As tags valem pelo nickname e ficam na sala.
+Qualquer pessoa cria tags com nome e cor e põe em qualquer um, pelo cartão. Uma tag com poderes marcados vira **cargo**, como no Discord, e o nome de quem tem cargo ganha a cor dele na lista. Os poderes:
 
-O botão Aviso manda uma mensagem para o banner no topo da sala. Cada aviso fica 30 segundos, eles entram numa fila e cada nickname manda um a cada 10 minutos. O Durable Object passa a fila adiante com um alarme.
+| Poder | O que permite |
+|---|---|
+| Gerenciar cargos | Criar, editar e apagar cargos, e dar ou tirar cargos |
+| Tirar da sala | Derrubar alguém e encerrar o login dela (ela pode entrar de novo) |
+| Mover pessoas | Mudar alguém de canal de voz, ou tirar do canal |
+| Silenciar | Silenciar o microfone de alguém para todos, até alguém tirar o silêncio |
+| Editar mensagens | Editar mensagens de outros |
+| Apagar mensagens | Apagar mensagens de outros |
+| Avisos | Mandar aviso sem esperar, furar a fila e derrubar o aviso no ar |
+| Gerenciar contas | Gerar senha nova e remover contas |
+
+A tag **Admin** já vem criada, com todos os poderes, e não pode ser apagada. Quem gerencia cargos só dá poderes que tem e não mexe nos próprios cargos. Ninguém sem Admin usa poderes contra um Admin, só um Admin dá ou tira o Admin, e o último Admin não perde a tag. Tudo isso é conferido no servidor (`src/shared/powers.ts` e `src/worker/people.ts`). O silêncio é aplicado por quem ouve: ninguém abre a voz de quem está silenciado.
+
+O botão Aviso manda uma mensagem para o banner no topo da sala. Cada aviso fica 30 segundos, eles entram numa fila e cada conta manda um a cada 10 minutos. O Durable Object passa a fila adiante com um alarme.
 
 ### Chat de texto
 
 Toda sala tem o canal de texto `bate-papo` e um chat para cada canal de voz. Dá para colar, arrastar ou anexar imagens, GIFs e vídeos MP4 ou WebM de até 10 MB, e links do GIPHY ou de imagens aparecem como imagem. Fotos JPEG e PNG grandes são reduzidas no navegador antes do envio, e o JPEG perde os metadados (como o local da foto).
 
-O histórico fica no SQLite do Durable Object da sala: as últimas 2000 mensagens de cada canal e até 300 MB de arquivos, que somem depois de 60 dias ou quando o espaço acaba (a mensagem fica, sem o arquivo). Quem escreveu pode apagar a própria mensagem.
+O histórico fica no SQLite do Durable Object da sala: as últimas 2000 mensagens de cada canal e até 300 MB de arquivos, que somem depois de 60 dias ou quando o espaço acaba (a mensagem fica, sem o arquivo). Quem escreveu pode editar e apagar a própria mensagem; a editada mostra "(editada)".
 
 ## Como funciona
 
 ```
 src/client   interface (Preact + shadcn/ui) e mídia
-src/worker   salas (Durable Object) e chamadas ao SFU
+src/worker   a sala (Durable Object), contas e chamadas ao SFU
 src/shared   protocolo entre os dois
 dev          SFU local de desenvolvimento
 ```
 
-Quem transmite envia uma cópia só, e o SFU repassa para cada espectador sem recodificar. A sala guarda o estado nos próprios WebSockets: não há banco, e ela some quando esvazia. O id da sala é assinado pelo servidor, e é assim que ele sabe que a sala foi criada com a senha. Só `src/worker/sfu.ts` conhece a API da Cloudflare.
+Quem transmite envia uma cópia só, e o SFU repassa para cada espectador sem recodificar. Há uma sala só, um Durable Object: quem está conectado e o que transmite fica nos próprios WebSockets, e contas, sessões, chat, tags e avisos ficam no SQLite dele. Só `src/worker/sfu.ts` conhece a API da Cloudflare.
 
 Os componentes do shadcn/ui (`src/client/components/ui`) rodam no Preact pela camada `preact/compat`, configurada no `vite.config.ts`. Neles, use `className`, não `class`. A janela de compartilhar é carregada só quando alguém a abre.
 

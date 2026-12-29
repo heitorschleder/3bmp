@@ -1,8 +1,10 @@
-import { ActivityIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, LogOutIcon, MonitorUpIcon, MonitorXIcon } from "lucide-react";
+import { ActivityIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, LogOutIcon, MonitorUpIcon, MonitorXIcon, UsersIcon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { TEXT_CHANNEL, type ChatChannel } from "../../shared/protocol";
+import { POWERS, may } from "../../shared/powers";
+import { AccountsDialog } from "./Accounts";
 import type { RoomClient } from "../room";
 import { CrestLayout } from "./App";
 import { ClosedTile, OwnTile, WatchTile } from "./Tile";
@@ -30,8 +32,9 @@ function useShareDialog(wanted: boolean) {
   return component;
 }
 
-export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void }) {
+export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeave(): void; onRejoin(): void }) {
   const [dialog, setDialog] = useState(false);
+  const [accounts, setAccounts] = useState(false);
   const Dialog = useShareDialog(dialog);
   const [stats, setStats] = useState(false);
   const [announcing, setAnnouncing] = useState(false);
@@ -93,17 +96,17 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
     return (
       <CrestLayout>
         <p role="alert" class="text-lg">{room.closedReason.value}</p>
-        <Button size="lg" onClick={onLeave}>Voltar ao início</Button>
+        <Button size="lg" onClick={onRejoin}>Entrar de novo</Button>
       </CrestLayout>
     );
   }
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(location.href);
+      await navigator.clipboard.writeText(location.origin);
       toast.success("Link copiado");
     } catch {
-      prompt("Copie o link da sala:", location.href);
+      prompt("Copie o link da sala:", location.origin);
     }
   };
 
@@ -157,7 +160,10 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
           <Button variant="ghost" aria-pressed={stats} title="Estatísticas" onClick={() => setStats(!stats)} className="aria-pressed:bg-accent">
             <ActivityIcon /><span class="max-xl:sr-only">Estatísticas</span>
           </Button>
-          <Button variant="ghost" title="Sair da sala" onClick={onLeave}><LogOutIcon /><span class="max-xl:sr-only">Sair</span></Button>
+          {may(room.actor.value, POWERS.ACCOUNTS) && (
+            <Button variant="ghost" title="Contas do grupo" onClick={() => setAccounts(true)}><UsersIcon /><span class="max-xl:sr-only">Contas</span></Button>
+          )}
+          <Button variant="ghost" title="Sair da conta" onClick={onLeave}><LogOutIcon /><span class="max-xl:sr-only">Sair</span></Button>
           {!canShare ? <span class="px-2 text-sm text-muted-foreground">Este navegador só assiste</span>
             : sharing === "off"
               ? <Button disabled={status !== "open"} onClick={() => setDialog(true)}><MonitorUpIcon />Compartilhar tela</Button>
@@ -167,6 +173,7 @@ export function RoomView({ room, onLeave }: { room: RoomClient; onLeave(): void 
 
       {Dialog && <Dialog room={room} open={dialog} onOpenChange={setDialog} />}
       <BannerDialog room={room} open={announcing} onOpenChange={setAnnouncing} />
+      <AccountsDialog room={room} open={accounts} onOpenChange={setAccounts} />
     </div>
     </div>
   );

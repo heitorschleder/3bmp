@@ -191,3 +191,8 @@ export class Accounts {
     return clean;
   }
 }
+
+/** Compara dois segredos (como o código de convite) sem que o tempo de resposta dê pistas. */
+export async function sameSecret(a: string, b: string) {
+  return same(await sha256(a), await sha256(b));
+}

@@ -12,5 +12,6 @@
       "react-dom": ["./node_modules/preact/compat/"]
     }, "skipLibCheck": true, "allowImportingTsExtensions": true
   },
-  "include": ["src/client", "src/shared", "dev", "e2e", "test", "vite.config.ts"]
+  "include": ["src/client", "src/shared", "dev", "e2e", "test", "vite.config.ts"],
+  "exclude": ["test/worker"]
 }

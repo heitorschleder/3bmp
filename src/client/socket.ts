@@ -1,4 +1,4 @@
-import { CLOSE_BAD_LINK, CLOSE_BAD_REQUEST, CLOSE_FULL, CLOSE_REPLACED, type ClientMessage, type Op, type Requests, type ServerMessage } from "../shared/protocol";
+import { CLOSE_BAD_REQUEST, CLOSE_FULL, CLOSE_KICKED, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT, type ClientMessage, type Op, type Requests, type ServerMessage } from "../shared/protocol";
 
 export type Request = <K extends Op>(op: K, args: Requests[K]["in"]) => Promise<Requests[K]["out"]>;
 
@@ -8,7 +8,7 @@ interface Handlers {
   closed(code?: number): void;
 }
 
-const FATAL = [CLOSE_REPLACED, CLOSE_FULL, CLOSE_BAD_REQUEST, CLOSE_BAD_LINK];
+const FATAL = [CLOSE_REPLACED, CLOSE_FULL, CLOSE_BAD_REQUEST, CLOSE_KICKED, CLOSE_REMOVED, CLOSE_SIGNED_OUT];
 const PING_EVERY = 25_000;
 
 /** WebSocket da sala com reconexão e pedidos com resposta. */

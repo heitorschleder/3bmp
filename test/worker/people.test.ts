@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { ALL_POWERS, POWERS } from "../src/shared/powers.ts";
-import { People } from "../src/worker/people.ts";
+import { ALL_POWERS, POWERS } from "../../src/shared/powers.ts";
+import { People } from "../../src/worker/people.ts";
 import { memorySql } from "./sql.ts";
 
 /** Ana é Admin; Beto é Moderador (cargos + silenciar); Caio não tem nada. */

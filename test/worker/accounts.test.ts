@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Accounts } from "../src/worker/accounts.ts";
+import { Accounts } from "../../src/worker/accounts.ts";
 import { memorySql } from "./sql.ts";
 
 const DAY = 24 * 60 * 60 * 1000;

@@ -2,58 +2,65 @@ import { useEffect, useState } from "preact/hooks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { cleanNick, NICK_MAX, ROOM_ID } from "../../shared/protocol";
+import { NICK_MAX, PASSWORD_MIN, cleanNick, type Account } from "../../shared/protocol";
 import { avatar } from "../bitmap";
 import { RoomClient } from "../room";
 import { RoomView } from "./Room";
 
-const roomFromUrl = () => {
-  const id = location.pathname.match(/^\/s\/([^/]+)\/?$/)?.[1];
-  return id && ROOM_ID.test(id) ? id : null;
-};
-
-async function createRoom(password: string): Promise<string> {
-  const res = await fetch("/api/rooms", {
+async function post(path: string, body?: unknown) {
+  const res = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password }),
+    body: JSON.stringify(body ?? {}),
   }).catch(() => null);
   if (!res) throw new Error("Sem conexão com o servidor. Verifique a internet e tente de novo.");
-  const data = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
-  if (!data.id) throw new Error(data.error ?? "Não foi possível criar a sala. Tente de novo.");
-  return data.id;
+  const data = (await res.json().catch(() => ({}))) as { account?: Account; error?: string };
+  if (!res.ok) throw new Error(data.error ?? "Não deu certo. Tente de novo.");
+  return data;
 }
 
 export function App() {
-  const [roomId, setRoomId] = useState(roomFromUrl);
+  /** undefined: ainda conferindo a sessão; null: precisa entrar. */
+  const [me, setMe] = useState<Account | null | undefined>(undefined);
   const [room, setRoom] = useState<RoomClient | null>(null);
+  const [message, setMessage] = useState("");
 
   useEffect(() => {
-    const sync = () => {
-      setRoomId(roomFromUrl());
-      setRoom(null);
-    };
-    addEventListener("popstate", sync);
-    return () => removeEventListener("popstate", sync);
+    // Links de salas antigas (/s/...) levam para a sala única.
+    if (location.pathname !== "/") history.replaceState(null, "", "/");
+    fetch("/api/me")
+      .then(async (res) => (res.ok ? ((await res.json()) as { account: Account }).account : null))
+      .catch(() => null)
+      .then((account) => {
+        setMe(account);
+        if (account) setRoom(new RoomClient(account));
+      });
   }, []);
   useEffect(() => (room ? () => room.leave() : undefined), [room]);
 
-  const enter = async (nick: string, password: string) => {
-    let id = roomId;
-    if (!id) {
-      id = await createRoom(password);
-      history.pushState(null, "", `/s/${id}`);
-      setRoomId(id);
-    }
-    setRoom(new RoomClient(id, nick));
-  };
-  const leave = () => {
-    history.pushState(null, "", "/");
-    setRoomId(null);
+  // A sessão acabou com a sala aberta (tirado da sala, senha nova, conta removida): volta para o login.
+  const signedOut = room?.signedOut.value;
+  useEffect(() => {
+    if (!signedOut || !room) return;
+    setMessage(room.closedReason.value);
     setRoom(null);
+    setMe(null);
+  }, [signedOut]);
+
+  const enter = (account: Account) => {
+    setMessage("");
+    setMe(account);
+    setRoom(new RoomClient(account));
+  };
+  const logout = async () => {
+    setRoom(null);
+    setMe(null);
+    await post("/api/logout").catch(() => {});
   };
 
-  return room ? <RoomView room={room} onLeave={leave} /> : <Entry joining={!!roomId} onEnter={enter} />;
+  if (me === undefined) return <CrestLayout><p class="text-muted-foreground">Carregando…</p></CrestLayout>;
+  if (!me || !room) return <Entry message={message} onEnter={enter} />;
+  return <RoomView room={room} onLeave={logout} onRejoin={() => setRoom(new RoomClient(me))} />;
 }
 
 /** Tela com o brasão: entrada e avisos de fim de sala. */
@@ -76,57 +83,96 @@ export function CrestLayout({ children }: { children: preact.ComponentChildren }
   );
 }
 
-function Entry({ joining, onEnter }: { joining: boolean; onEnter(nick: string, password: string): Promise<void> }) {
-  const [nick, setNick] = useState(() => localStorage.getItem("nick") ?? "");
+/** Entrar com usuário e senha, ou criar a conta com o código de convite. */
+function Entry({ message, onEnter }: { message: string; onEnter(account: Account): void }) {
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [nick, setNick] = useState("");
+  const [invite, setInvite] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const registering = mode === "register";
   const clean = cleanNick(nick);
+
   const submit = async (e: Event) => {
     e.preventDefault();
-    if (!clean || busy) return;
-    localStorage.setItem("nick", clean);
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
-      await onEnter(clean, password);
+      const { account } = registering
+        ? await post("/api/register", { username, password, nick: clean, invite })
+        : await post("/api/login", { username, password });
+      onEnter(account!);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
     }
   };
+
   return (
     <CrestLayout>
-      <form onSubmit={submit} class="grid gap-5">
-        <p class="text-lg text-pretty">
-          {joining
-            ? "Você recebeu o link de uma sala. Escolha um nickname para entrar."
-            : "Crie uma sala, mande o link e compartilhe sua tela. Quem recebe o link entra sem senha."}
+      {message && <p role="alert" class="rounded-md border border-destructive/60 px-3 py-2 text-sm">{message}</p>}
+      <div class="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="tablist" aria-label="Entrar ou criar conta">
+        {(["login", "register"] as const).map((m) => (
+          <button key={m} type="button" role="tab" aria-selected={mode === m}
+            onClick={() => {
+              setMode(m);
+              setError("");
+            }}
+            class="rounded-md py-1.5 text-sm text-muted-foreground aria-selected:bg-background aria-selected:text-foreground aria-selected:shadow-sm">
+            {m === "login" ? "Entrar" : "Criar conta"}
+          </button>
+        ))}
+      </div>
+      <form onSubmit={submit} class="grid gap-4">
+        <p class="text-pretty text-muted-foreground">
+          {registering
+            ? "Para criar a conta você precisa do código de convite do grupo."
+            : "Entre com o seu usuário e senha."}
         </p>
         <div class="grid gap-2">
-          <Label htmlFor="nick">Nickname</Label>
-          <div class="flex items-center gap-2">
-            <img src={avatar(clean)} alt="" class="pixelated size-10 shrink-0 rounded-sm" />
-            <Input
-              id="nick" value={nick} onInput={(e) => setNick(e.currentTarget.value)}
-              maxLength={NICK_MAX} autoComplete="username" spellcheck={false} autoFocus required className="h-10"
-            />
-          </div>
+          <Label htmlFor="username">Usuário</Label>
+          <Input id="username" value={username} onInput={(e) => setUsername(e.currentTarget.value.toLowerCase())}
+            maxLength={20} autoComplete="username" autoCapitalize="none" spellcheck={false} autoFocus required className="h-10"
+            aria-describedby={registering ? "username-hint" : undefined} />
+          {registering && (
+            <p id="username-hint" class="text-xs text-muted-foreground">
+              É o seu login e não muda. Letras minúsculas, números, ponto, traço ou sublinhado.
+            </p>
+          )}
         </div>
-        {!joining && (
+        {registering && (
           <div class="grid gap-2">
-            <Label htmlFor="password">Senha para criar salas</Label>
-            <Input
-              id="password" type="password" value={password} autoComplete="current-password" required className="h-10"
-              onInput={(e) => setPassword(e.currentTarget.value)}
-              aria-invalid={!!error} aria-describedby="entry-error"
-            />
+            <Label htmlFor="nick">Apelido</Label>
+            <div class="flex items-center gap-2">
+              <img src={avatar(clean || username)} alt="" class="pixelated size-10 shrink-0 rounded-sm" />
+              <Input id="nick" value={nick} onInput={(e) => setNick(e.currentTarget.value)}
+                maxLength={NICK_MAX} spellcheck={false} required className="h-10" />
+            </div>
+          </div>
+        )}
+        <div class="grid gap-2">
+          <Label htmlFor="password">Senha</Label>
+          <Input id="password" type="password" value={password} onInput={(e) => setPassword(e.currentTarget.value)}
+            autoComplete={registering ? "new-password" : "current-password"} minLength={registering ? PASSWORD_MIN : undefined}
+            required className="h-10" placeholder={registering ? `${PASSWORD_MIN} ou mais caracteres` : undefined} />
+        </div>
+        {registering && (
+          <div class="grid gap-2">
+            <Label htmlFor="invite">Código de convite</Label>
+            <Input id="invite" type="password" value={invite} onInput={(e) => setInvite(e.currentTarget.value)}
+              autoComplete="off" required className="h-10" />
           </div>
         )}
         <Button size="lg" disabled={busy}>
-          {joining ? "Entrar na sala" : busy ? "Criando…" : "Criar sala"}
+          {registering ? (busy ? "Criando…" : "Criar conta e entrar") : busy ? "Entrando…" : "Entrar"}
         </Button>
-        <p id="entry-error" role="alert" class="min-h-6 text-sm text-red-300">{error}</p>
+        <p role="alert" class="min-h-6 text-sm text-red-300">{error}</p>
+        {!registering && (
+          <p class="text-sm text-muted-foreground">Esqueceu a senha? Peça para um admin gerar uma nova.</p>
+        )}
       </form>
     </CrestLayout>
   );

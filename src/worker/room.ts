@@ -1,8 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import {
-  AVATAR_ID, AVATAR_MAX, CLOSE_BAD_REQUEST, CLOSE_FULL, CLOSE_REPLACED, FILE_ID, FILE_MAX, cleanNick, isEmoji, isChatChannel, isFileType, isLayer, isVoiceChannel,
-  type ClientMessage, type Layer, type Op, type Peer, type Requests, type ServerMessage, type ShareInfo, type VoiceInfo,
+  AVATAR_ID, AVATAR_MAX, CLOSE_BAD_REQUEST, CLOSE_FULL, CLOSE_KICKED, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT,
+  FILE_ID, FILE_MAX, isEmoji, isChatChannel, isFileType, isLayer, isVoiceChannel,
+  type Account, type ClientMessage, type Layer, type Op, type Peer, type Requests, type ServerMessage, type ShareInfo, type VoiceInfo,
 } from "../shared/protocol";
+import { POWERS, may } from "../shared/powers";
+import { Accounts, SESSION_MS, sameSecret } from "./accounts";
 import { Chat } from "./chat";
 import type { Env } from "./index";
 import { People } from "./people";
@@ -12,27 +15,32 @@ import { usage } from "./usage";
 interface Share extends ShareInfo { session: string; live: boolean }
 interface Watch { session: string; mid: string; share: string; layer: Layer }
 interface Voice extends VoiceInfo { session: string; live: boolean }
+/** Quem está conectado. Apelido, foto e silêncio vêm da conta. */
 interface Member {
-  id: string; nick: string; share: Share | null; watches: Record<string, Watch>; voice?: Voice | null; avatar?: string | null;
+  id: string; share: Share | null; watches: Record<string, Watch>; voice?: Voice | null;
 }
 
 const MAX_MESSAGE = 64 * 1024;
 const MAX_WATCHES = 12;
+const COOKIE = "sessao";
 
 /**
- * Uma sala. Quem está nela e o que transmite fica anexado aos próprios
- * WebSockets, e a sala hiberna entre mensagens. Só o chat vai para o disco.
+ * A sala do grupo. Quem está nela e o que transmite fica anexado aos próprios
+ * WebSockets, e a sala hiberna entre mensagens. Contas, chat, tags e avisos
+ * ficam no SQLite.
  */
 export class Room extends DurableObject<Env> {
   private sfu = new Sfu(this.env);
   private chat: Chat;
   private people: People;
+  private accounts: Accounts;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     this.chat = new Chat(ctx.storage.sql);
     this.people = new People(ctx.storage.sql);
+    this.accounts = new Accounts(ctx.storage.sql);
   }
 
   /** O aviso do banner acabou: passa para o próximo da fila. */
@@ -47,12 +55,63 @@ export class Room extends DurableObject<Env> {
   }
 
   override async fetch(request: Request) {
-    const file = new URL(request.url).pathname.match(/\/(files|avatars)(?:\/([^/]+))?$/);
-    if (file?.[1] === "avatars") return file[2] ? this.avatar(file[2]) : this.upload(request, true);
-    if (file) return file[2] ? this.download(file[2]) : this.upload(request, false);
-    const { 0: client, 1: server } = new WebSocketPair();
-    this.ctx.acceptWebSocket(server);
-    return new Response(null, { status: 101, webSocket: client });
+    const [, kind, id] = new URL(request.url).pathname.match(/^\/api\/(\w+)(?:\/([^/]+))?$/) ?? [];
+    try {
+      if (kind === "register") return await this.register(request);
+      if (kind === "login") return await this.login(request);
+    } catch (e) {
+      return fail(400, e instanceof Error ? e.message : "Pedido inválido");
+    }
+    const token = cookie(request, COOKIE);
+    if (kind === "logout") {
+      if (token) await this.accounts.closeSession(token);
+      return Response.json({}, { headers: { "Set-Cookie": `${COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0` } });
+    }
+    const session = token ? await this.accounts.session(token) : null;
+    if (kind === "room") {
+      const { 0: client, 1: server } = new WebSocketPair();
+      if (!session) {
+        // O navegador esconde o status HTTP de um WebSocket recusado; o código de fechamento ele mostra.
+        server.accept();
+        server.close(CLOSE_SIGNED_OUT, "sem sessão");
+      } else {
+        this.ctx.acceptWebSocket(server, [session.account.id]);
+      }
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (!session) return fail(401, "Entre na sua conta.");
+    const renew = session.renew ? { "Set-Cookie": sessionCookie(token) } : undefined;
+    if (kind === "me") return Response.json({ account: session.account }, { headers: renew });
+    const me = session.account.id;
+    if (kind === "avatars") return id ? this.avatar(id) : this.upload(request, me, true);
+    if (kind === "files") return id ? this.download(id) : this.upload(request, me, false);
+    return fail(404, "Não encontrado.");
+  }
+
+  private async register(request: Request) {
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    const invite = this.env.DEV_ROOM_PASSWORD || this.env.ROOM_PASSWORD || "";
+    if (typeof body?.invite !== "string" || !invite || !(await sameSecret(body.invite, invite))) {
+      throw new Error("Código de convite incorreto.");
+    }
+    const account = await this.accounts.register(body.username, body.password, body.nick);
+    return this.signedIn(account);
+  }
+
+  private async login(request: Request) {
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    return this.signedIn(await this.accounts.login(body?.username, body?.password));
+  }
+
+  private async signedIn(account: Account) {
+    const admin = this.env.ADMIN_USERNAME?.trim().toLowerCase();
+    if (admin && account.username === admin && !this.people.isAdmin(account.id)) {
+      this.people.makeAdmin(account.id);
+      this.broadcastTags();
+    }
+    this.broadcastAccounts();
+    const token = await this.accounts.openSession(account.id);
+    return Response.json({ account }, { headers: { "Set-Cookie": sessionCookie(token) } });
   }
 
   override async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
@@ -63,7 +122,7 @@ export class Room extends DurableObject<Env> {
     } catch {
       return ws.close(CLOSE_BAD_REQUEST, "mensagem inválida");
     }
-    if (msg.t === "hello") return this.join(ws, msg);
+    if (msg.t === "hello") return this.join(ws);
     if (msg.t !== "req" || !member(ws)) return ws.close(CLOSE_BAD_REQUEST, "mensagem inválida");
     try {
       const handler = this.handlers[msg.op] as ((ws: WebSocket, args: unknown) => Promise<unknown>) | undefined;
@@ -83,14 +142,11 @@ export class Room extends DurableObject<Env> {
     this.leave(ws);
   }
 
-  private async join(ws: WebSocket, msg: { nick: string; token: string }) {
-    const nick = cleanNick(msg.nick);
-    if (!nick || typeof msg.token !== "string" || msg.token.length < 16 || member(ws)) {
-      return ws.close(CLOSE_BAD_REQUEST, "entrada inválida");
-    }
-    // O id público é o hash de um segredo do navegador: reconectar mantém a
-    // identidade, e ninguém consegue assumir a de outra pessoa.
-    const id = await hash(msg.token);
+  private async join(ws: WebSocket) {
+    if (member(ws)) return ws.close(CLOSE_BAD_REQUEST, "entrada inválida");
+    // A conta foi presa ao WebSocket quando ele abriu, pelo cookie.
+    const id = this.ctx.getTags(ws)[0];
+    if (!id || !this.accounts.get(id)) return ws.close(CLOSE_SIGNED_OUT, "sem sessão");
     const others = this.members().filter(([s]) => s !== ws);
     const previous = others.filter(([, m]) => m.id === id);
     if (others.length - previous.length >= Number(this.env.MAX_PEERS || 20)) {
@@ -100,21 +156,19 @@ export class Room extends DurableObject<Env> {
       old.serializeAttachment(null);
       old.close(CLOSE_REPLACED, "substituída");
     }
-    ws.serializeAttachment({ id, nick, share: null, watches: {}, voice: null } satisfies Member);
+    ws.serializeAttachment({ id, share: null, watches: {}, voice: null } satisfies Member);
     this.broadcast();
     const [iceServers, status] = await Promise.all([this.sfu.iceServers(), usage(this.env).status()]);
+    send(ws, { t: "accounts", accounts: this.accounts.all() });
+    send(ws, { t: "tags", ...this.people.tags() });
     send(ws, { t: "welcome", id, iceServers, usage: status, voiceIdleMinutes: Number(this.env.VOICE_IDLE_MINUTES) || 30 });
     send(ws, { t: "chat", replace: true, ...this.chat.recent() });
-    send(ws, { t: "tags", ...this.people.tags() });
     send(ws, { t: "banner", banner: this.people.advance().banner });
   }
 
-  /** Arquivo para o chat. Só quem está na sala envia: o token é o mesmo do WebSocket. */
-  private async upload(request: Request, avatar: boolean) {
-    const token = request.headers.get("X-Token") ?? "";
+  /** Arquivo para o chat ou foto de perfil. */
+  private async upload(request: Request, author: string, avatar: boolean) {
     const type = request.headers.get("Content-Type") ?? "";
-    const author = token.length >= 16 ? await hash(token) : "";
-    if (!author || !this.members().some(([, m]) => m.id === author)) return fail(403, "Entre na sala para enviar arquivos.");
     if (avatar) {
       if (Number(request.headers.get("Content-Length") ?? 0) > AVATAR_MAX) return fail(413, "A foto passa de 256 KB.");
       try {
@@ -147,6 +201,25 @@ export class Room extends DurableObject<Env> {
   private leave(ws: WebSocket) {
     if (!member(ws)) return;
     ws.serializeAttachment(null);
+    this.broadcast();
+  }
+
+  /** O que quem mandou o pedido pode fazer, e contra quem. */
+  private check(ws: WebSocket, power: number, target?: string) {
+    const actor = this.people.actor(member(ws)!.id);
+    if (target !== undefined && !this.accounts.get(target)) throw new Error("Essa conta não existe mais");
+    if (!may(actor, power, target === undefined ? undefined : { admin: this.people.isAdmin(target) })) {
+      throw new Error("Você não tem permissão para isso");
+    }
+    return actor;
+  }
+
+  /** Derruba as conexões de uma conta. */
+  private disconnect(account: string, code: number, reason: string) {
+    for (const ws of this.ctx.getWebSockets(account)) {
+      ws.serializeAttachment(null);
+      ws.close(code, reason);
+    }
     this.broadcast();
   }
 
@@ -238,9 +311,10 @@ export class Room extends DurableObject<Env> {
     },
 
     voiceState: async (ws, { muted, deaf }) => {
+      const silenced = this.accounts.get(member(ws)!.id)?.silenced;
       update(ws, (m) => {
         if (!m.voice) throw new Error("Você não está num canal de voz");
-        m.voice.muted = muted === true;
+        m.voice.muted = muted === true || !!silenced;
         m.voice.deaf = deaf === true;
       });
       this.broadcast();
@@ -271,66 +345,153 @@ export class Room extends DurableObject<Env> {
     },
 
     say: async (ws, { channel, text, file, w, h, name }) => {
-      const me = member(ws)!;
+      const me = this.accounts.get(member(ws)!.id)!;
       if (!isChatChannel(channel) || typeof text !== "string" || (file !== null && (typeof file !== "string" || !FILE_ID.test(file)))) {
         throw new Error("Pedido inválido");
       }
       const size = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) < 100_000 ? (v as number) : 0);
       const fileName = typeof name === "string" ? [...name.replace(/\p{C}/gu, "")].slice(0, 120).join("") : "";
-      const message = this.chat.add(channel, me.id, me.nick, me.avatar ?? null, text, file ? { id: file, w: size(w), h: size(h), name: fileName } : null);
+      const message = this.chat.add(channel, me.id, me.nick, me.avatar, text, file ? { id: file, w: size(w), h: size(h), name: fileName } : null);
       for (const [other] of this.members()) send(other, { t: "chat", messages: [message] });
       return {};
     },
 
     unsay: async (ws, { id }) => {
-      if (!Number.isInteger(id) || !this.chat.remove(id, member(ws)!.id)) throw new Error("Não foi possível apagar a mensagem");
+      if (!Number.isInteger(id) || !this.chat.remove(id, this.authorOrPower(ws, POWERS.DELETE))) {
+        throw new Error("Não foi possível apagar a mensagem");
+      }
       for (const [other] of this.members()) send(other, { t: "unchat", id });
+      return {};
+    },
+
+    edit: async (ws, { id, text }) => {
+      if (!Number.isInteger(id)) throw new Error("Pedido inválido");
+      const done = this.chat.edit(id, text, this.authorOrPower(ws, POWERS.EDIT));
+      for (const [other] of this.members()) send(other, { t: "edit", id, ...done });
       return {};
     },
 
     react: async (ws, { id, emoji }) => {
       if (!Number.isInteger(id) || !isEmoji(emoji)) throw new Error("Pedido inválido");
-      const reactions = this.chat.react(id, emoji, member(ws)!.nick);
+      const reactions = this.chat.react(id, emoji, member(ws)!.id);
       if (!reactions) throw new Error("Essa mensagem foi apagada");
       for (const [other] of this.members()) send(other, { t: "react", id, reactions });
       return {};
     },
 
-    profile: async (ws, { avatar }) => {
-      if (avatar !== null && (typeof avatar !== "string" || !AVATAR_ID.test(avatar) || !this.people.hasAvatar(avatar))) {
+    profile: async (ws, { nick, avatar }) => {
+      const me = member(ws)!.id;
+      if (avatar !== undefined && avatar !== null
+        && (typeof avatar !== "string" || !AVATAR_ID.test(avatar) || !this.people.hasAvatar(avatar))) {
         throw new Error("Foto não encontrada. Envie de novo.");
       }
-      update(ws, (m) => { m.avatar = avatar; });
+      if (nick !== undefined) this.accounts.setNick(me, nick);
+      if (avatar !== undefined) this.accounts.setAvatar(me, avatar);
+      this.broadcastAccounts();
       this.broadcast();
       return {};
     },
 
-    tagCreate: async (_ws, { name, color }) => {
-      const id = this.people.createTag(name, color);
+    password: async (ws, { current, next }) => {
+      await this.accounts.changePassword(member(ws)!.id, current, next);
+      return {};
+    },
+
+    tagCreate: async (ws, { name, color, perms }) => {
+      const id = this.people.createTag(this.people.actor(member(ws)!.id), name, color, perms);
       this.broadcastTags();
       return { id };
     },
 
-    tagDelete: async (_ws, { id }) => {
+    tagUpdate: async (ws, { id, name, color, perms }) => {
       if (!Number.isInteger(id)) throw new Error("Pedido inválido");
-      this.people.deleteTag(id);
+      this.people.updateTag(this.people.actor(member(ws)!.id), id, name, color, perms);
       this.broadcastTags();
       return {};
     },
 
-    tagSet: async (_ws, { nick, tag, on }) => {
-      const clean = cleanNick(nick);
-      if (!clean || !Number.isInteger(tag)) throw new Error("Pedido inválido");
-      this.people.setTag(clean, tag, on === true);
+    tagDelete: async (ws, { id }) => {
+      if (!Number.isInteger(id)) throw new Error("Pedido inválido");
+      this.people.deleteTag(this.people.actor(member(ws)!.id), id);
+      this.broadcastTags();
+      return {};
+    },
+
+    tagSet: async (ws, { account, tag, on }) => {
+      if (typeof account !== "string" || !this.accounts.get(account) || !Number.isInteger(tag)) throw new Error("Pedido inválido");
+      const me = member(ws)!.id;
+      this.people.setTag(this.people.actor(me), me, account, tag, on === true);
       this.broadcastTags();
       return {};
     },
 
     bannerPost: async (ws, { text }) => {
-      const me = member(ws)!;
-      const next = this.people.post(me.nick, me.avatar ?? null, text);
+      const me = this.accounts.get(member(ws)!.id)!;
+      const next = this.people.post(me.id, me.nick, me.avatar, text, may(this.people.actor(me.id), POWERS.BANNER));
       await this.showBanner();
       return { next };
+    },
+
+    bannerDrop: async (ws) => {
+      this.check(ws, POWERS.BANNER);
+      this.people.drop();
+      await this.showBanner();
+      return {};
+    },
+
+    kick: async (ws, { account }) => {
+      this.check(ws, POWERS.KICK, account);
+      if (account === member(ws)!.id) throw new Error("Para sair, use o botão Sair");
+      this.accounts.closeAll(account);
+      this.disconnect(account, CLOSE_KICKED, "tirado da sala");
+      return {};
+    },
+
+    move: async (ws, { account, channel }) => {
+      this.check(ws, POWERS.MOVE, account);
+      if (channel !== null && !isVoiceChannel(channel)) throw new Error("Pedido inválido");
+      const target = this.members().find(([, m]) => m.id === account && m.voice);
+      if (!target) throw new Error("Essa pessoa não está num canal de voz");
+      update(target[0], (m) => {
+        if (channel === null) m.voice = null;
+        else if (m.voice) m.voice.channel = channel;
+      });
+      send(target[0], { t: "moved", channel });
+      this.broadcast();
+      return {};
+    },
+
+    silence: async (ws, { account, on }) => {
+      this.check(ws, POWERS.SILENCE, account);
+      if (account === member(ws)!.id) throw new Error("Você não pode silenciar a si mesmo");
+      this.accounts.setSilenced(account, on === true);
+      if (on === true) {
+        for (const [target, m] of this.members()) {
+          if (m.id === account && m.voice) update(target, (t) => { if (t.voice) t.voice.muted = true; });
+        }
+      }
+      this.broadcastAccounts();
+      this.broadcast();
+      return {};
+    },
+
+    resetPassword: async (ws, { account }) => {
+      this.check(ws, POWERS.ACCOUNTS, account);
+      const password = await this.accounts.resetPassword(account);
+      if (account !== member(ws)!.id) this.disconnect(account, CLOSE_SIGNED_OUT, "senha nova");
+      return { password };
+    },
+
+    removeAccount: async (ws, { account }) => {
+      this.check(ws, POWERS.ACCOUNTS, account);
+      if (account === member(ws)!.id) throw new Error("Você não pode remover a própria conta");
+      if (this.people.lastAdmin(account)) throw new Error("Precisa sobrar pelo menos um Admin");
+      this.accounts.remove(account);
+      this.people.forget(account);
+      this.disconnect(account, CLOSE_REMOVED, "conta removida");
+      this.broadcastAccounts();
+      this.broadcastTags();
+      return {};
     },
 
     history: async (_ws, { channel, before }) => {
@@ -365,6 +526,18 @@ export class Room extends DurableObject<Env> {
     });
   }
 
+  /** Quem escreveu pode; outra pessoa só com o poder, e nunca contra um Admin sem ser Admin. */
+  private authorOrPower(ws: WebSocket, power: number) {
+    const me = member(ws)!.id;
+    const actor = this.people.actor(me);
+    return (author: string) => author === me || may(actor, power, { admin: this.people.isAdmin(author) });
+  }
+
+  private broadcastAccounts() {
+    const accounts = this.accounts.all();
+    for (const [ws] of this.members()) send(ws, { t: "accounts", accounts });
+  }
+
   private broadcastTags() {
     const tags = this.people.tags();
     for (const [ws] of this.members()) send(ws, { t: "tags", ...tags });
@@ -373,12 +546,16 @@ export class Room extends DurableObject<Env> {
   private broadcast() {
     const all = this.members();
     const live = new Map(all.flatMap(([, m]) => (m.share?.live ? [[m.id, m.share.id] as const] : [])));
-    const peers = all.map(([, { id, nick, avatar, share, watches, voice }]): Peer => ({
+    const accounts = new Map(this.accounts.all().map((a) => [a.id, a]));
+    const peers = all.filter(([, m]) => accounts.has(m.id)).map(([, { id, share, watches, voice }]): Peer => ({
       id,
-      nick,
-      avatar: avatar ?? null,
+      nick: accounts.get(id)!.nick,
+      avatar: accounts.get(id)!.avatar,
+      silenced: accounts.get(id)!.silenced,
       share: share?.live ? { id: share.id, audio: share.audio, light: share.light } : null,
-      voice: voice?.live ? { id: voice.id, channel: voice.channel, muted: voice.muted, deaf: voice.deaf } : null,
+      voice: voice?.live
+        ? { id: voice.id, channel: voice.channel, muted: voice.muted || accounts.get(id)!.silenced, deaf: voice.deaf }
+        : null,
       watching: Object.fromEntries(
         Object.entries(watches).filter(([p, w]) => live.get(p) === w.share).map(([p, w]) => [p, w.layer]),
       ),
@@ -402,6 +579,17 @@ function serve(type: string, body: BodyInit) {
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 
+const sessionCookie = (token: string) =>
+  `${COOKIE}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_MS / 1000}`;
+
+function cookie(request: Request, name: string) {
+  for (const part of (request.headers.get("Cookie") ?? "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return v.join("=");
+  }
+  return "";
+}
+
 const str = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 
 const member = (ws: WebSocket) => ws.deserializeAttachment() as Member | null;
@@ -420,9 +608,4 @@ function send(ws: WebSocket, msg: ServerMessage) {
   } catch {
     // O socket já fechou; webSocketClose cuida do resto.
   }
-}
-
-async function hash(token: string) {
-  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
-  return [...bytes.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

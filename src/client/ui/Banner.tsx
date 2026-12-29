@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BANNER_COOLDOWN_MS, BANNER_SHOW_MS, BANNER_TEXT_MAX } from "../../shared/protocol";
+import { POWERS, may } from "../../shared/powers";
 import type { RoomClient } from "../room";
 import { Avatar } from "./People";
 
@@ -21,6 +22,12 @@ export function Banner({ room }: { room: RoomClient }) {
         <b class="font-medium">{current.nick}:</b> {current.text}
       </p>
       {queued > 0 && <span class="shrink-0 text-xs text-muted-foreground tabular-nums">+{queued} na fila</span>}
+      {may(room.actor.value, POWERS.BANNER) && (
+        <Button variant="ghost" size="sm" className="h-7" title="Tirar este aviso do ar para todos"
+          onClick={() => void room.request("bannerDrop", {}).catch((e: Error) => toast.error(e.message))}>
+          Derrubar
+        </Button>
+      )}
       <Button variant="ghost" size="icon" className="size-7" aria-label="Esconder este aviso" title="Esconder este aviso"
         onClick={() => setHidden(current.id)}>
         <XIcon />
@@ -34,12 +41,13 @@ export function Banner({ room }: { room: RoomClient }) {
 
 /** Janela para mandar um aviso ao banner. Cada pessoa manda um a cada 10 minutos. */
 export function BannerDialog({ room, open, onOpenChange }: { room: RoomClient; open: boolean; onOpenChange(v: boolean): void }) {
-  const key = `bannerNext:${room.id}`;
+  const key = "bannerNext";
+  const skip = may(room.actor.value, POWERS.BANNER);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
   const next = Number(localStorage.getItem(key) ?? 0);
-  const wait = Math.max(0, next - now);
+  const wait = skip ? 0 : Math.max(0, next - now);
   const { current, queued } = room.banner.value;
   const ahead = (current ? 1 : 0) + queued;
 
@@ -58,7 +66,7 @@ export function BannerDialog({ room, open, onOpenChange }: { room: RoomClient; o
       localStorage.setItem(key, String(next));
       setText("");
       onOpenChange(false);
-      toast.success(ahead ? `Aviso na fila: ${ahead} antes do seu` : "Aviso no ar");
+      toast.success(ahead && !skip ? `Aviso na fila: ${ahead} antes do seu` : ahead ? "Aviso na frente da fila" : "Aviso no ar");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Não foi possível mandar o aviso");
     } finally {
@@ -74,9 +82,10 @@ export function BannerDialog({ room, open, onOpenChange }: { room: RoomClient; o
           <DialogHeader>
             <DialogTitle>Mandar um aviso</DialogTitle>
             <DialogDescription>
-              O aviso aparece no topo da sala para todos por 30 segundos. Cada pessoa pode mandar
-              um a cada {BANNER_COOLDOWN_MS / 60_000} minutos.
-              {ahead > 0 && ` Agora há ${ahead} ${ahead === 1 ? "aviso" : "avisos"} na frente.`}
+              O aviso aparece no topo da sala para todos por 30 segundos.
+              {skip ? " Com o seu cargo, ele não espera e passa na frente da fila."
+                : ` Cada pessoa pode mandar um a cada ${BANNER_COOLDOWN_MS / 60_000} minutos.`}
+              {!skip && ahead > 0 && ` Agora há ${ahead} ${ahead === 1 ? "aviso" : "avisos"} na frente.`}
             </DialogDescription>
           </DialogHeader>
           <div class="grid gap-1">

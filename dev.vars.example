@@ -1,7 +1,9 @@
 # Copie para .dev.vars e preencha com os dados do app criado em
 # https://dash.cloudflare.com > Realtime > SFU. Nunca comite o .dev.vars.
-# Senha pedida para criar uma sala. Quem recebe o link entra sem ela.
+# Código de convite, pedido para criar uma conta.
 ROOM_PASSWORD=""
+# Usuário que vira Admin ao se cadastrar (no deploy, use `wrangler secret put ADMIN_USERNAME`).
+ADMIN_USERNAME=""
 
 REALTIME_APP_ID=""
 REALTIME_APP_SECRET=""

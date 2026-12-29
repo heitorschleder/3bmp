@@ -3,7 +3,8 @@ import { useEffect, useState } from "preact/hooks";
 import { Avatar, TagDots, UserCard, VoiceSettings } from "./People";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { TEXT_CHANNEL, VOICE_CHANNELS, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
+import { TEXT_CHANNEL, VOICE_CHANNELS, type Account, type ChatChannel, type Peer, type VoiceChannel } from "../../shared/protocol";
+import { roleColor } from "../../shared/powers";
 import type { RoomClient } from "../room";
 
 /** Canais da sala, no estilo do Discord: o de texto abre o chat, e um de voz entra nele. */
@@ -40,6 +41,7 @@ export function VoicePanel({ room }: { room: RoomClient }) {
         ))}
       </ul>
       <Lobby room={room} people={peers.filter((p) => !p.voice)} me={me} />
+      <Offline room={room} accounts={room.accounts.value.filter((a) => !peers.some((p) => p.id === a.id))} />
       </div>
 
       {voice.idleWarning.value && (
@@ -55,7 +57,8 @@ export function VoicePanel({ room }: { room: RoomClient }) {
             {status === "on" ? <>Conectado em <b>{mine}</b></> : `Conectando em ${mine}…`}
           </p>
           <div class="flex gap-1 md:w-full">
-            <Toggle on={voice.muted.value} label={voice.muted.value ? "Ligar microfone" : "Desligar microfone"}
+            <Toggle on={voice.muted.value} disabled={room.account.value.silenced}
+              label={room.account.value.silenced ? "Microfone silenciado pela moderação" : voice.muted.value ? "Ligar microfone" : "Desligar microfone"}
               onClick={() => voice.setMuted(!voice.muted.value)}>
               {voice.muted.value ? <MicOffIcon /> : <MicIcon />}
             </Toggle>
@@ -142,21 +145,55 @@ function Lobby({ room, people, me }: { room: RoomClient; people: Peer[]; me: str
   );
 }
 
+/** Contas sem ninguém conectado agora, numa lista recolhida. */
+function Offline({ room, accounts }: { room: RoomClient; accounts: Account[] }) {
+  if (!accounts.length) return null;
+  return (
+    <details class="group px-2 pb-2">
+      <summary class="cursor-pointer list-none rounded-md px-1 pt-2 pb-1 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <span aria-hidden class="mr-1 inline-block transition-transform group-open:rotate-90">›</span>
+        Fora da sala <span class="tabular-nums">({accounts.length})</span>
+      </summary>
+      <ul class="grid gap-0.5" aria-label="Fora da sala">
+        {accounts.map((a) => (
+          <li key={a.id} class="flex">
+            <UserCard room={room} account={a.id}>
+              <button type="button" title={`Perfil de ${a.nick}`}
+                class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-sm opacity-60 hover:bg-accent hover:opacity-100">
+                <Avatar room={room} nick={a.nick} avatar={a.avatar} className="size-6 grayscale" />
+                <span class="truncate" style={nameStyle(room, a.id)}>{a.nick}</span>
+                <TagDots room={room} account={a.id} />
+              </button>
+            </UserCard>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** O nome na lista ganha a cor do cargo mais alto da pessoa. */
+const nameStyle = (room: RoomClient, account: string) => {
+  const color = roleColor(room.tags.value.tags, room.tags.value.assigned, account);
+  return color ? { color } : undefined;
+};
+
 function Member({ peer, self, talking, room }: { peer: Peer; self: boolean; talking: boolean; room: RoomClient }) {
   return (
     <li class="flex items-center gap-0.5">
-      <UserCard room={room} peer={peer}>
+      <UserCard room={room} account={peer.id}>
         <button type="button" title={self ? "Seu perfil" : `Perfil e volume de ${peer.nick}`}
           class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-accent">
           <Avatar room={room} nick={peer.nick} avatar={peer.avatar}
             className={`size-6 transition-shadow ${talking ? "ring-2 ring-primary ring-offset-2 ring-offset-card" : ""}`} />
-          <span class={`truncate ${talking ? "text-foreground" : "text-muted-foreground"}`}>
+          <span class={`truncate ${talking ? "text-foreground" : "text-muted-foreground"}`} style={nameStyle(room, peer.id)}>
             {peer.nick}{self && " (você)"}
           </span>
           {talking && <span class="sr-only">, falando</span>}
-          <TagDots room={room} nick={peer.nick} />
+          <TagDots room={room} account={peer.id} />
           <span class="ml-auto flex gap-1 text-muted-foreground [&>svg]:size-3.5">
-            {peer.voice?.muted && <MicOffIcon aria-label="microfone desligado" />}
+            {peer.silenced && <MicOffIcon aria-label="silenciado pela moderação" className="text-destructive" />}
+            {peer.voice?.muted && !peer.silenced && <MicOffIcon aria-label="microfone desligado" />}
             {peer.voice?.deaf && <HeadphoneOffIcon aria-label="sem ouvir" />}
           </span>
         </button>
@@ -179,11 +216,11 @@ function ScreenButton({ room, peer, self }: { room: RoomClient; peer: Peer; self
   );
 }
 
-function Toggle({ on, label, onClick, children }: {
-  on: boolean; label: string; onClick(): void; children: preact.ComponentChildren;
+function Toggle({ on, label, onClick, disabled, children }: {
+  on: boolean; label: string; onClick(): void; disabled?: boolean; children: preact.ComponentChildren;
 }) {
   return (
-    <Button variant="ghost" size="icon" aria-label={label} title={label} aria-pressed={on} onClick={onClick}
+    <Button variant="ghost" size="icon" aria-label={label} title={label} aria-pressed={on} onClick={onClick} disabled={disabled}
       className="aria-pressed:bg-destructive/20 aria-pressed:text-destructive">
       {children}
     </Button>

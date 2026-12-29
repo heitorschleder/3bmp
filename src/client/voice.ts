@@ -22,6 +22,8 @@ interface Api {
   ice(): IceServer[];
   me(): string;
   peers(): Peer[];
+  /** Silenciado pela moderação: o microfone não liga. */
+  silenced(): boolean;
   /** Avisos para a pessoa (erros e a saída por inatividade). */
   notice(text: string): void;
 }
@@ -96,6 +98,10 @@ export class Voice {
   }
 
   setMuted(muted: boolean) {
+    if (!muted && this.api.silenced()) {
+      this.api.notice("A moderação silenciou seu microfone.");
+      return;
+    }
     batch(() => {
       this.muted.value = muted;
       // Como no Discord: ligar o microfone também volta a ouvir.
@@ -111,7 +117,7 @@ export class Voice {
     batch(() => {
       if (deaf) this.mutedBeforeDeaf = this.muted.value;
       this.deaf.value = deaf;
-      this.muted.value = deaf || this.mutedBeforeDeaf;
+      this.muted.value = deaf || this.mutedBeforeDeaf || this.api.silenced();
     });
     this.applyMute();
     this.sendState();
@@ -148,8 +154,17 @@ export class Voice {
     if (this.mic) await this.setMic(localStorage.getItem("micDevice") ?? "");
   }
 
-  setVolume(peer: string, nick: string, volume: number) {
-    localStorage.setItem(`voiceVolume:${nick}`, String(volume));
+  /** A moderação mudou o meu canal (o microfone segue publicado), ou me tirou do canal (null). */
+  movedTo(channel: VoiceChannel | null) {
+    if (!channel) return this.release();
+    if (!this.mic) return;
+    this.channel.value = channel;
+    this.lastSpoke = Date.now();
+    this.reconcile();
+  }
+
+  setVolume(peer: string, volume: number) {
+    localStorage.setItem(`voiceVolume:${peer}`, String(volume));
     this.listeners.get(peer)?.setVolume(volume);
   }
 
@@ -173,7 +188,8 @@ export class Voice {
     const wanted = new Map<string, string>();
     if (this.status.value === "on" && this.channel.value && !this.deaf.value) {
       for (const p of this.api.peers()) {
-        if (p.id !== this.api.me() && p.voice?.channel === this.channel.value) wanted.set(p.id, p.voice.id);
+        // Quem a moderação silenciou não é ouvido por ninguém, mesmo que o navegador dele mande som.
+        if (p.id !== this.api.me() && p.voice?.channel === this.channel.value && !p.silenced) wanted.set(p.id, p.voice.id);
       }
     }
     for (const [peer, l] of this.listeners) {
@@ -183,8 +199,7 @@ export class Voice {
     }
     for (const [peer, voiceId] of wanted) {
       if (this.listeners.has(peer)) continue;
-      const nick = this.api.peers().find((p) => p.id === peer)?.nick ?? "";
-      const l = new Listener(peer, voiceId, this.api.request, this.api.ice, this.ctx, storedVoiceVolume(nick));
+      const l = new Listener(peer, voiceId, this.api.request, this.api.ice, this.ctx, storedVoiceVolume(peer));
       this.listeners.set(peer, l);
       void l.open();
     }
@@ -412,8 +427,8 @@ function micConstraints(): MediaTrackConstraints {
   };
 }
 
-export function storedVoiceVolume(nick: string) {
-  const v = Number(localStorage.getItem(`voiceVolume:${nick}`) ?? 1);
+export function storedVoiceVolume(account: string) {
+  const v = Number(localStorage.getItem(`voiceVolume:${account}`) ?? 1);
   return Number.isFinite(v) && v >= 0 && v <= MAX_VOICE_VOLUME ? v : 1;
 }
 

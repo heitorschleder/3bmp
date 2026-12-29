@@ -45,8 +45,8 @@ export class ChatClient {
 
   private readKey: string;
 
-  constructor(private deps: { room: string; token: string; request: Request; me(): string }) {
-    this.readKey = `chatRead:${deps.room}`;
+  constructor(private deps: { request: Request; me(): string }) {
+    this.readKey = "chatRead";
     try {
       this.read.value = { ...this.read.value, ...JSON.parse(localStorage.getItem(this.readKey) ?? "{}") };
     } catch {
@@ -58,11 +58,14 @@ export class ChatClient {
     }
   }
 
-  receive(msg: Extract<ServerMessage, { t: "chat" | "unchat" | "react" }>) {
-    if (msg.t === "react") {
+  receive(msg: Extract<ServerMessage, { t: "chat" | "unchat" | "react" | "edit" }>) {
+    if (msg.t === "react" || msg.t === "edit") {
+      const change = msg.t === "react"
+        ? (m: ChatMessage) => ({ ...m, reactions: msg.reactions })
+        : (m: ChatMessage) => ({ ...m, text: msg.text, edited: msg.edited });
       const next = { ...this.messages.value };
       for (const c of CHAT_CHANNELS) {
-        if (next[c].some((m) => m.id === msg.id)) next[c] = next[c].map((m) => (m.id === msg.id ? { ...m, reactions: msg.reactions } : m));
+        if (next[c].some((m) => m.id === msg.id)) next[c] = next[c].map((m) => (m.id === msg.id ? change(m) : m));
       }
       this.messages.value = next;
       return;
@@ -139,14 +142,18 @@ export class ChatClient {
     return this.deps.request("unsay", { id });
   }
 
+  edit(id: number, text: string) {
+    return this.deps.request("edit", { id, text });
+  }
+
   fileUrl(id: string) {
-    return `/api/rooms/${this.deps.room}/files/${id}`;
+    return `/api/files/${id}`;
   }
 
   private async upload(a: Attachment) {
-    const res = await fetch(`/api/rooms/${this.deps.room}/files`, {
+    const res = await fetch("/api/files", {
       method: "POST",
-      headers: { "Content-Type": a.type, "X-Token": this.deps.token },
+      headers: { "Content-Type": a.type },
       body: a.blob,
     });
     const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };

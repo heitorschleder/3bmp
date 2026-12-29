@@ -1,9 +1,10 @@
-import { HashIcon, ImagePlusIcon, LoaderCircleIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, XIcon } from "lucide-react";
+import { HashIcon, ImagePlusIcon, LoaderCircleIcon, PencilIcon, SendHorizontalIcon, SmilePlusIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { CHAT_TEXT_MAX, FILE_TYPES, TEXT_CHANNEL, isEmoji, nickKey, type ChatChannel, type ChatMessage } from "../../shared/protocol";
+import { CHAT_TEXT_MAX, FILE_TYPES, TEXT_CHANNEL, isEmoji, type ChatChannel, type ChatMessage } from "../../shared/protocol";
+import { POWERS, isAdminOf, may } from "../../shared/powers";
 import { Avatar } from "./People";
 import { gifUrl, prepare, type Attachment, type ChatClient } from "../chat";
 import type { RoomClient } from "../room";
@@ -85,7 +86,7 @@ export function ChatPanel({ room, channel }: { room: RoomClient; channel: ChatCh
         )}
         {messages.map((m, i) => {
           const prev = messages[i - 1];
-          const grouped = !!prev && prev.author === m.author && prev.avatar === m.avatar && m.at - prev.at < GROUP_MS;
+          const grouped = !!prev && prev.author === m.author && m.at - prev.at < GROUP_MS;
           return <Message key={m.id} message={m} grouped={grouped} mine={m.author === me} room={room} />;
         })}
       </div>
@@ -104,8 +105,17 @@ export function ChatPanel({ room, channel }: { room: RoomClient; channel: ChatCh
 
 function Message({ message: m, grouped, mine, room }: { message: ChatMessage; grouped: boolean; mine: boolean; room: RoomClient }) {
   const chat = room.chat;
+  const [editing, setEditing] = useState(false);
   const time = new Date(m.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  const gif = !m.file ? gifUrl(m.text) : null;
+  const gif = !m.file && !editing ? gifUrl(m.text) : null;
+  // Nome e foto atuais de quem escreveu; se a conta sumiu, os da época.
+  const author = room.accountOf(m.author);
+  const nick = author?.nick ?? m.nick;
+  const avatar = author ? author.avatar : m.avatar;
+  const { tags, assigned } = room.tags.value;
+  const target = { admin: isAdminOf(tags, assigned, m.author) };
+  const canEdit = mine || may(room.actor.value, POWERS.EDIT, target);
+  const canDelete = mine || may(room.actor.value, POWERS.DELETE, target);
   const remove = async () => {
     if (!confirm("Apagar esta mensagem para todos?")) return;
     try {
@@ -116,16 +126,18 @@ function Message({ message: m, grouped, mine, room }: { message: ChatMessage; gr
   };
   return (
     <article class={`group relative grid grid-cols-[2rem_minmax(0,1fr)] gap-x-2 px-3 hover:bg-accent/40 ${grouped ? "py-0.5" : "pt-2 pb-0.5"}`}
-      aria-label={`${m.nick}, ${time}`}>
-      {grouped ? <span /> : <Avatar room={room} nick={m.nick} avatar={m.avatar} className="mt-0.5 size-8" />}
+      aria-label={`${nick}, ${time}`}>
+      {grouped ? <span /> : <Avatar room={room} nick={nick} avatar={avatar} className="mt-0.5 size-8" />}
       <div class="min-w-0">
         {!grouped && (
           <p class="flex items-baseline gap-2">
-            <b class="truncate text-sm font-medium">{m.nick}</b>
+            <b class="truncate text-sm font-medium">{nick}</b>
             <time class="text-xs text-muted-foreground" dateTime={new Date(m.at).toISOString()}>{time}</time>
           </p>
         )}
-        {gif ? <Picture src={gif} href={m.text.trim()} alt="GIF" /> : m.text && <Text text={m.text} />}
+        {editing ? <EditBox message={m} chat={chat} onDone={() => setEditing(false)} />
+          : gif ? <Picture src={gif} href={m.text.trim()} alt="GIF" />
+          : m.text && <Text text={m.text} edited={!!m.edited} />}
         {m.file && <FileView message={m} chat={chat} />}
         <Reactions message={m} room={room} />
       </div>
@@ -133,13 +145,58 @@ function Message({ message: m, grouped, mine, room }: { message: ChatMessage; gr
         <EmojiPicker onPick={(e) => void react(chat, m.id, e)}>
           <Button variant="ghost" size="icon" aria-label="Reagir" title="Reagir" className="size-7"><SmilePlusIcon /></Button>
         </EmojiPicker>
-        {mine && (
+        {canEdit && !editing && (
+          <Button variant="ghost" size="icon" aria-label="Editar mensagem" title="Editar mensagem" onClick={() => setEditing(true)} className="size-7">
+            <PencilIcon />
+          </Button>
+        )}
+        {canDelete && (
           <Button variant="ghost" size="icon" aria-label="Apagar mensagem" title="Apagar mensagem" onClick={remove} className="size-7">
             <Trash2Icon />
           </Button>
         )}
       </div>
     </article>
+  );
+}
+
+/** Caixa de edição no lugar do texto: Enter salva, Esc cancela. */
+function EditBox({ message: m, chat, onDone }: { message: ChatMessage; chat: ChatClient; onDone(): void }) {
+  const [text, setText] = useState(m.text);
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  const save = async () => {
+    if (text.trim() === m.text.trim()) return onDone();
+    setBusy(true);
+    try {
+      await chat.edit(m.id, text);
+      onDone();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Não foi possível editar a mensagem");
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="grid gap-1 py-1">
+      <textarea value={text} maxLength={CHAT_TEXT_MAX} rows={Math.min(6, text.split("\n").length + 1)} aria-label="Novo texto da mensagem"
+        ref={box} disabled={busy}
+        onInput={(e) => setText(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") return onDone();
+          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+            e.preventDefault();
+            void save();
+          }
+        }}
+        class="resize-none rounded-md border bg-background px-2 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/50" />
+      <p class="text-xs text-muted-foreground">Enter salva · Esc cancela</p>
+    </div>
   );
 }
 
@@ -194,15 +251,16 @@ function EmojiPicker({ onPick, children }: { onPick(emoji: string): void; childr
 
 function Reactions({ message: m, room }: { message: ChatMessage; room: RoomClient }) {
   if (!m.reactions.length) return null;
-  const me = nickKey(room.nick);
+  const me = room.me.value;
   return (
     <ul class="mt-1 flex flex-wrap gap-1" aria-label="Reações">
       {m.reactions.map((r) => {
-        const mine = r.by.some((n) => nickKey(n) === me);
+        const mine = r.by.includes(me);
+        const names = r.by.map((id) => room.accountOf(id)?.nick ?? "alguém").join(", ");
         return (
           <li key={r.emoji}>
-            <button type="button" aria-pressed={mine} title={r.by.join(", ")}
-              aria-label={`${r.emoji} ${r.by.length}: ${r.by.join(", ")}`}
+            <button type="button" aria-pressed={mine} title={names}
+              aria-label={`${r.emoji} ${r.by.length}: ${names}`}
               onClick={() => void react(room.chat, m.id, r.emoji)}
               class="flex h-6 items-center gap-1 rounded-full border bg-background px-2 text-sm tabular-nums hover:border-muted-foreground aria-pressed:border-primary/70 aria-pressed:bg-primary/15">
               <span>{r.emoji}</span><span class="text-xs">{r.by.length}</span>
@@ -225,7 +283,7 @@ function Reactions({ message: m, room }: { message: ChatMessage; room: RoomClien
 const URL_RE = /https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'”]/g;
 
 /** Texto com os links clicáveis. */
-function Text({ text }: { text: string }) {
+function Text({ text, edited }: { text: string; edited?: boolean }) {
   const parts: preact.ComponentChildren[] = [];
   let last = 0;
   for (const match of text.matchAll(URL_RE)) {
@@ -238,7 +296,11 @@ function Text({ text }: { text: string }) {
     last = match.index + match[0].length;
   }
   parts.push(text.slice(last));
-  return <p class="text-sm whitespace-pre-wrap break-words">{parts}</p>;
+  return (
+    <p class="text-sm whitespace-pre-wrap break-words">
+      {parts}{edited && <span class="ml-1 text-xs text-muted-foreground">(editada)</span>}
+    </p>
+  );
 }
 
 function FileView({ message: m, chat }: { message: ChatMessage; chat: ChatClient }) {

@@ -1,9 +1,10 @@
-import { batch, computed, signal } from "@preact/signals";
+import { batch, computed, signal, type ReadonlySignal } from "@preact/signals";
 import {
-  CLOSE_BAD_LINK, CLOSE_FULL, CLOSE_REPLACED,
-  type Banner, type IceServer, type Layer, type Peer, type ServerMessage, type Tag, type UsageStatus,
+  CLOSE_FULL, CLOSE_KICKED, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT,
+  type Account, type Banner, type IceServer, type Layer, type Peer, type ServerMessage, type Tag, type UsageStatus,
 } from "../shared/protocol";
-import { arrivals, blobToDataUrl, chime, fanfare, hotkeyFrom, muteHotkey, prepareAvatar, sameHotkey, typingKey } from "./people";
+import { actorOf } from "../shared/powers";
+import { arrivals, chime, fanfare, hotkeyFrom, muteHotkey, prepareAvatar, sameHotkey, typingKey } from "./people";
 import { ChatClient } from "./chat";
 import { AudioSourceError, Publisher } from "./publisher";
 import { describe, report } from "./report";
@@ -22,6 +23,8 @@ const METER_EVERY = (globalThis as { meterEvery?: number }).meterEvery ?? 60_000
 export class RoomClient {
   readonly status = signal<"joining" | "open" | "reconnecting" | "closed">("joining");
   readonly closedReason = signal("");
+  /** A sala fechou porque a sessão acabou: a tela volta para o login. */
+  readonly signedOut = signal(false);
   readonly notice = signal("");
   /** Aviso que não impede nada, como a tela ter saído sem som. */
   readonly warning = signal("");
@@ -38,12 +41,14 @@ export class RoomClient {
   publisher: Publisher | null = null;
   readonly voice: Voice;
   readonly chat: ChatClient;
-  /** Tags da sala e de quem é cada uma (chave: nickname em minúsculas). */
+  /** Tags da sala e de quem é cada uma (chave: id da conta). */
   readonly tags = signal<{ tags: Tag[]; assigned: Record<string, number[]> }>({ tags: [], assigned: {} });
   readonly banner = signal<Banner>({ current: null, queued: 0 });
-  /** Minha foto, guardada no navegador; a sala recebe de novo a cada entrada. */
-  readonly myAvatar = signal(localStorage.getItem("avatar"));
-  private token: string;
+  /** Todas as contas do grupo, com e sem login. */
+  readonly accounts = signal<Account[]>([]);
+  readonly account: ReadonlySignal<Account>;
+  /** O que eu posso fazer, pelos meus cargos. */
+  readonly actor = computed(() => actorOf(this.tags.value.tags, this.tags.value.assigned, this.me.value));
   /** O primeiro estado depois de entrar não toca som: ninguém chegou, eu é que cheguei. */
   private quiet = true;
   /** Já recebeu o banner ao entrar; os próximos avisos tocam a trombeta. */
@@ -58,19 +63,22 @@ export class RoomClient {
   private counted = new WeakMap<RTCPeerConnection, number>();
   private unreported = 0;
 
-  constructor(readonly id: string, readonly nick: string) {
-    const token = (this.token = crypto.randomUUID());
-    const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/rooms/${id}`;
-    this.socket = new Socket(url, { t: "hello", nick, token }, {
+  constructor(me: Account) {
+    this.me.value = me.id;
+    this.accounts.value = [me];
+    this.account = computed(() => this.accounts.value.find((a) => a.id === this.me.value) ?? me);
+    const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/room`;
+    this.socket = new Socket(url, { t: "hello" }, {
       message: (m) => this.receive(m),
       closed: (code) => this.disconnected(code),
     });
-    this.chat = new ChatClient({ room: id, token, request: this.socket.request, me: () => this.me.value });
+    this.chat = new ChatClient({ request: this.socket.request, me: () => this.me.value });
     this.voice = new Voice({
       request: this.socket.request,
       ice: () => this.iceServers,
       me: () => this.me.value,
       peers: () => this.peers.value,
+      silenced: () => this.account.value.silenced,
       notice: (text) => (this.notice.value = text),
     });
     document.addEventListener("visibilitychange", this.visibility);
@@ -155,28 +163,22 @@ export class RoomClient {
   }
 
   avatarUrl(hash: string) {
-    return `/api/rooms/${this.id}/avatars/${hash}`;
+    return `/api/avatars/${hash}`;
+  }
+
+  /** Conta pelo id (as mensagens e reações guardam o id). */
+  accountOf(id: string) {
+    return this.accounts.value.find((a) => a.id === id) ?? null;
   }
 
   /** Troca (ou tira, com null) a minha foto de perfil. */
   async setAvatar(file: File | null) {
     if (!file) {
-      localStorage.removeItem("avatar");
-      this.myAvatar.value = null;
       await this.request("profile", { avatar: null });
       return;
     }
     const blob = await prepareAvatar(file);
-    const url = await blobToDataUrl(blob);
-    await this.sendAvatar(blob);
-    localStorage.setItem("avatar", url);
-    this.myAvatar.value = url;
-  }
-
-  private async sendAvatar(blob: Blob) {
-    const res = await fetch(`/api/rooms/${this.id}/avatars`, {
-      method: "POST", headers: { "Content-Type": blob.type, "X-Token": this.token }, body: blob,
-    });
+    const res = await fetch("/api/avatars", { method: "POST", headers: { "Content-Type": blob.type }, body: blob });
     const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
     if (!res.ok || !body.id) throw new Error(body.error ?? "Não foi possível enviar a foto");
     await this.request("profile", { avatar: body.id });
@@ -186,6 +188,7 @@ export class RoomClient {
     const key = muteHotkey.value;
     const pressed = hotkeyFrom(e);
     if (!key || !pressed || e.repeat || !sameHotkey(key, pressed) || !this.voice.channel.value) return;
+    if (this.account.value.silenced) return;
     // Uma letra sozinha não vale enquanto a pessoa digita no chat.
     const t = e.target as HTMLElement | null;
     if (typingKey(key) && t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
@@ -270,12 +273,16 @@ export class RoomClient {
       void this.republish();
       this.voice.resume();
       this.reconcile();
-      const saved = this.myAvatar.value;
-      if (saved) {
-        void fetch(saved).then((r) => r.blob()).then((b) => this.sendAvatar(b)).catch((e) => report("avatar", describe(e)));
-      }
-    } else if (msg.t === "chat" || msg.t === "unchat" || msg.t === "react") {
+    } else if (msg.t === "chat" || msg.t === "unchat" || msg.t === "react" || msg.t === "edit") {
       this.chat.receive(msg);
+    } else if (msg.t === "accounts") {
+      this.accounts.value = msg.accounts;
+      // Silenciado pela moderação: o microfone desliga e fica travado.
+      if (this.account.value.silenced && !this.voice.muted.value) this.voice.setMuted(true);
+      this.voice.reconcile();
+    } else if (msg.t === "moved") {
+      this.voice.movedTo(msg.channel);
+      this.notice.value = msg.channel ? "" : "Você foi tirado do canal de voz.";
     } else if (msg.t === "tags") {
       this.tags.value = { tags: msg.tags, assigned: msg.assigned };
     } else if (msg.t === "banner") {
@@ -311,10 +318,13 @@ export class RoomClient {
     }
     this.leave();
     this.status.value = "closed";
+    this.signedOut.value = code === CLOSE_KICKED || code === CLOSE_REMOVED || code === CLOSE_SIGNED_OUT;
     this.closedReason.value =
       code === CLOSE_FULL ? "A sala está cheia. Tente de novo quando alguém sair."
-      : code === CLOSE_BAD_LINK ? "Este link não vale mais. Peça um novo para quem criou a sala."
-      : code === CLOSE_REPLACED ? "Esta conexão foi substituída por outra."
+      : code === CLOSE_KICKED ? "Você foi tirado da sala. Entre de novo para voltar."
+      : code === CLOSE_REMOVED ? "Sua conta foi removida."
+      : code === CLOSE_SIGNED_OUT ? "Sua sessão terminou. Entre de novo."
+      : code === CLOSE_REPLACED ? "Você abriu a sala em outra aba ou aparelho. Esta aqui foi fechada."
       : "A sala recusou a conexão. Recarregue a página e tente de novo.";
   }
 

@@ -4,8 +4,10 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
 
 const SFU_PORT = Number(process.env.SFU_PORT) || 8790;
-/** Troque com DEV_ROOM_PASSWORD ao expor o servidor local (por exemplo, num túnel). */
+/** Código de convite local. Troque com DEV_ROOM_PASSWORD ao expor o servidor (por exemplo, num túnel). */
 const LOCAL_PASSWORD = process.env.DEV_ROOM_PASSWORD || "3bmp";
+/** Usuário que vira Admin no servidor local. */
+const LOCAL_ADMIN = process.env.ADMIN_USERNAME || "admin";
 
 /** SFU local em Node, para desenvolver sem conta na Cloudflare. */
 function localSfu(): Plugin {
@@ -17,7 +19,7 @@ function localSfu(): Plugin {
       const sfu = await startLocalSfu(SFU_PORT);
       server.httpServer?.once("close", () => sfu.close());
       server.config.logger.info(`  SFU local em http://127.0.0.1:${SFU_PORT} (sem Cloudflare)`);
-      server.config.logger.info(`  Senha para criar salas: ${LOCAL_PASSWORD}`);
+      server.config.logger.info(`  Código de convite: ${LOCAL_PASSWORD} · Admin: ${LOCAL_ADMIN}`);
     },
   };
 }
@@ -42,11 +44,14 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       local && localSfu(),
       cloudflare({
+        // O teste ponta a ponta começa sempre com o banco vazio (contas, chat, tags).
+        ...(process.env.E2E_FRESH && { persistState: false }),
         ...(local && {
           config: {
             vars: {
               SFU_URL: `http://127.0.0.1:${SFU_PORT}/v1`,
               DEV_ROOM_PASSWORD: LOCAL_PASSWORD,
+              ADMIN_USERNAME: LOCAL_ADMIN,
               REALTIME_APP_ID: "local",
               REALTIME_APP_SECRET: "local",
               ...(process.env.USAGE_LIMIT_GB && { USAGE_LIMIT_GB: process.env.USAGE_LIMIT_GB }),
@@ -58,6 +63,7 @@ export default defineConfig(({ mode }) => {
           config: {
             vars: {
               DEV_ROOM_PASSWORD: process.env.E2E_ROOM_PASSWORD,
+              ADMIN_USERNAME: LOCAL_ADMIN,
               ...(process.env.USAGE_LIMIT_GB && { USAGE_LIMIT_GB: process.env.USAGE_LIMIT_GB }),
             },
           },
