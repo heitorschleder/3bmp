@@ -174,7 +174,9 @@ try {
   const caio = await person("Caio");
   await until("três pessoas na sala", () => online(ana).count(), (n) => n === 3);
   const chimes = (page: Page) => page.evaluate(() => (window as any).chimes as string[]);
-  await until("Ana ouve o som de entrada de Beto e Caio", () => chimes(ana), (c) => c.length === 2 && c.every((k) => k === "join"));
+  // Ficar online ou offline não toca som; só entrar e sair do canal de voz.
+  await ana.waitForTimeout(500);
+  assert.deepEqual(await chimes(ana), [], "ninguém ouve som quando alguém entra na sala");
   assert.deepEqual(await chimes(caio), [], "quem acabou de entrar não ouve som");
 
   console.log("Transmissão");
