@@ -155,8 +155,8 @@ export function fanfare() {
 }
 
 /**
- * Quem entrou ou saiu entre dois estados da sala: na sala inteira e no meu
- * canal de voz. Sair do canal para outro conta como saída.
+ * Quem entrou ou saiu do meu canal de voz entre dois estados da sala. Entrar ou
+ * sair da sala (ficar online/offline) não toca nada. Sair do canal para outro conta como saída.
  */
 export function arrivals(before: Peer[], after: Peer[], me: string): "join" | "leave" | null {
   const was = new Map(before.map((p) => [p.id, p]));
@@ -165,8 +165,6 @@ export function arrivals(before: Peer[], after: Peer[], me: string): "join" | "l
   const myAfter = is.get(me)?.voice?.channel ?? null;
   let joined = false;
   let left = false;
-  for (const p of after) if (p.id !== me && !was.has(p.id)) joined = true;
-  for (const p of before) if (p.id !== me && !is.has(p.id)) left = true;
   if (myAfter && myBefore === myAfter) {
     for (const p of after) {
       if (p.id === me || p.voice?.channel !== myAfter) continue;

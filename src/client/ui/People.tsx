@@ -560,7 +560,7 @@ export function VoiceSettings({ room }: { room: RoomClient }) {
         </div>
         <div class="flex items-center gap-2">
           <Checkbox id="sounds" checked={sounds.value} onCheckedChange={(v) => setSounds(v === true)} />
-          <Label htmlFor="sounds" className="font-normal">Tocar sons quando alguém entra, sai ou manda um aviso</Label>
+          <Label htmlFor="sounds" className="font-normal">Tocar sons quando alguém entra ou sai do seu canal de voz ou manda um aviso</Label>
         </div>
       </PopoverContent>
     </Popover>
