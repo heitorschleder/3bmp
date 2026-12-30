@@ -113,6 +113,31 @@ describe("Casino", () => {
     expect(sql.exec(`SELECT * FROM casino_wallets WHERE account = 'ana'`).toArray()).toEqual([]);
   });
 
+  it("o anúncio de um tick que pagou a rodada sobrevive ao pedido recusado", () => {
+    const { casino } = setup();
+    deal(casino);
+    casino.handle("casinoAct", "ana", { action: "stand" }, 1000);
+    // O prazo do Beto acabou: o tick paga a rodada e só então a jogada da Ana é recusada.
+    expect(() => casino.handle("casinoAct", "ana", { action: "hit" }, 50_000)).toThrow("Não é a sua vez");
+    expect(casino.view().phase).toBe("settled");
+    expect(casino.drain()).toEqual([
+      "👑 Ana é o mais rico do 3BMP (1.100 fichas)",
+      "🤡 Beto é o novo PASPALHO (1.000)",
+    ]);
+    expect(casino.drain()).toEqual([]);
+  });
+
+  it("remover a conta devolve os anúncios do tick", () => {
+    const { casino, people } = setup({ ana: "Ana", beto: "Beto", caio: "Caio" });
+    deal(casino);
+    casino.handle("casinoAct", "ana", { action: "stand" }, 1000);
+    people.splice(2, 1);
+    expect(casino.remove("caio", 50_000).announce).toEqual([
+      "👑 Ana é o mais rico do 3BMP (1.100 fichas)",
+      "🤡 Beto é o novo PASPALHO (1.000)",
+    ]);
+  });
+
   it("um pedido recusado não muda a mesa", () => {
     const { casino, ids } = setup();
     deal(casino);

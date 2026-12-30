@@ -102,9 +102,15 @@ export class Casino {
   }
 
   /** Conta apagada: sai da mesa (a vez dela acaba) e as carteiras somem. */
-  remove(account: string, now = Date.now()): void {
-    this.change(now, () => this.standQuietly(account));
+  remove(account: string, now = Date.now()): { announce: string[] } {
+    const { announce } = this.change(now, () => this.standQuietly(account));
     this.wallets.remove(account);
+    return { announce: [...announce, ...this.drain()] };
+  }
+
+  /** Anúncios que ficaram para trás quando um pedido falhou depois de o tick já ter pago a rodada. */
+  drain(): string[] {
+    return this.flush().announce;
   }
 
   private standQuietly(account: string) {

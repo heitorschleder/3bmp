@@ -82,7 +82,8 @@ export class Room extends DurableObject<Env> {
     try {
       announce = apply().announce;
     } finally {
-      await this.casinoChanged(announce);
+      // Um pedido recusado ainda pode ter pago a rodada no tick: o anúncio não pode ficar para trás.
+      await this.casinoChanged([...announce, ...this.casino.drain()]);
     }
     return {};
   }
@@ -581,10 +582,7 @@ export class Room extends DurableObject<Env> {
       if (this.people.lastAdmin(account)) throw new Error("Precisa sobrar pelo menos um Admin");
       this.accounts.remove(account);
       this.people.forget(account);
-      await this.casinoDo(() => {
-        this.casino.remove(account);
-        return { announce: [] };
-      });
+      await this.casinoDo(() => this.casino.remove(account));
       this.disconnect(account, CLOSE_REMOVED, "conta removida");
       this.broadcastAccounts();
       this.broadcastTags();
