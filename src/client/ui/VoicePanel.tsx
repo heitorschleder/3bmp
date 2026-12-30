@@ -22,7 +22,7 @@ export function VoicePanel({ room }: { room: RoomClient }) {
   const open = room.status.value === "open";
 
   return (
-    <aside class="flex min-h-0 flex-col border-b bg-card md:border-r md:border-b-0" aria-label="Canais">
+    <aside class="flex min-h-0 min-w-0 flex-col border-b bg-card md:border-r md:border-b-0" aria-label="Canais">
       <div class="min-h-0 flex-1 overflow-y-auto">
       <SearchButton room={room} />
       <h2 class="px-3 pt-3 pb-1 text-sm font-medium text-muted-foreground">Canais de texto</h2>
@@ -58,7 +58,7 @@ export function VoicePanel({ room }: { room: RoomClient }) {
       )}
 
       {mine && (
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 border-t p-2 md:grid">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 border-t p-2 md:grid md:grid-cols-[minmax(0,1fr)]">
           <p class="min-w-0 flex-1 truncate px-1 text-sm" aria-live="polite">
             {status === "on" ? <>Conectado em <b>{mine}</b></> : `Conectando em ${mine}…`}
           </p>
@@ -78,7 +78,7 @@ export function VoicePanel({ room }: { room: RoomClient }) {
               <PhoneOffIcon />
             </Button>
           </div>
-          <div class="w-full max-md:hidden"><MicPicker room={room} /></div>
+          <div class="w-full min-w-0 max-md:hidden"><MicPicker room={room} /></div>
         </div>
       )}
     </aside>
@@ -410,7 +410,7 @@ function MicPicker({ room }: { room: RoomClient }) {
 
   if (mics.length < 2) return null;
   return (
-    <NativeSelect aria-label="Microfone" value={current} size="sm" className="w-full"
+    <NativeSelect aria-label="Microfone" title="Microfone" value={current} size="sm" className="h-7 w-full truncate px-2 pr-7 text-xs data-[size=sm]:h-7"
       onChange={(e) => {
         const id = e.currentTarget.value;
         setCurrent(id);

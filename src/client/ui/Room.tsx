@@ -200,7 +200,7 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
     <div class="flex h-dvh flex-col">
     <Banner room={room} />
     <div class={`grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] md:grid-rows-[minmax(0,1fr)_auto] ${members ? "md:grid-cols-[15rem_minmax(0,1fr)_16rem]" : "md:grid-cols-[15rem_minmax(0,1fr)]"}`}>
-      <div class="grid min-h-0 max-md:max-h-[42dvh]">
+      <div class="grid min-h-0 min-w-0 max-md:max-h-[42dvh]">
         <VoicePanel room={room} />
       </div>
       <div class="flex min-h-0 flex-col">
