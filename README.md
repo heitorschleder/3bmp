@@ -80,7 +80,7 @@ Qualquer pessoa cria tags com nome e cor e põe em qualquer um, pelo cartão. Um
 | Avisos | Mandar aviso sem esperar, furar a fila e derrubar o aviso no ar |
 | Gerenciar contas | Trocar o apelido, gerar senha nova e remover contas |
 
-A **Prisão** fica embaixo dos canais de voz. Quem tem Mover pessoas arrasta alguém para lá (ou usa o cartão da pessoa). Lá não tem canal de voz nem como começar a compartilhar a tela; quem já estava compartilhando continua. A prisão fica gravada na conta, então sair e entrar de novo não solta: para soltar, arraste a pessoa da Prisão para um canal ou use "Soltar da prisão". Cada conta mostra quantas vezes foi para a prisão.
+A **Prisão** fica embaixo dos canais de voz. Quem tem Mover pessoas arrasta alguém para lá (ou usa o cartão da pessoa). Lá não tem canal de voz nem como começar a compartilhar a tela; quem já estava compartilhando continua. A prisão fica gravada na conta, então sair e entrar de novo não solta: para soltar, arraste a pessoa da Prisão para um canal ou use "Soltar da prisão". Depois de 15 segundos presa, a própria pessoa também pode sair: basta entrar no canal de voz que quiser (o painel mostra a contagem). Cada conta mostra quantas vezes foi para a prisão.
 
 A tag **Admin** já vem criada, com todos os poderes, e não pode ser apagada. Quem gerencia cargos só dá poderes que tem e não mexe nos próprios cargos. Ninguém sem Admin usa poderes contra um Admin, só um Admin dá ou tira o Admin, e o último Admin não perde a tag. Tudo isso é conferido no servidor (`src/shared/powers.ts` e `src/worker/people.ts`). O silêncio é aplicado por quem ouve: ninguém abre a voz de quem está silenciado.
 

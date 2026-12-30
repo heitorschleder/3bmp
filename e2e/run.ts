@@ -741,7 +741,8 @@ try {
   await beto.getByRole("button", { name: "Assistir a tela de Caio" }).first().waitFor({ state: "attached" });
   // Na prisão, Caio não entra em canal de voz nem começa outra transmissão.
   await caio.getByRole("button", { name: /^Geral/ }).click();
-  await caio.getByText("Você está na prisão: lá não tem canal de voz").waitFor();
+  await caio.getByText(/Você está na prisão\. Pode sair sozinho em \d+ s\./).first().waitFor();
+  await caio.getByRole("status").filter({ hasText: /Você pode sair sozinho em \d+ s\./ }).waitFor();
   await caio.getByRole("button", { name: "Parar de compartilhar" }).click();
   assert.equal(await caio.getByRole("button", { name: "Compartilhar tela" }).isDisabled(), true, "na prisão não começa a compartilhar");
   assert.equal(await prisoners(beto).first().getAttribute("draggable"), "false", "Beto (sem Mover pessoas) não solta");
@@ -756,6 +757,18 @@ try {
   await (await openCard(beto, "Caio")).getByText("Foi para a prisão 1 vez").waitFor();
   await beto.keyboard.press("Escape");
   console.log("  ok  Prisão: sai da voz, a tela segue, não entra em voz nem compartilha de novo; arrastado para Geral, volta direto, e a conta de idas fica");
+  // De novo na prisão: passados 15 s, Caio sai sozinho entrando no canal que quiser.
+  await (await openCard(ana, "Caio")).getByRole("button", { name: "Mandar para a prisão" }).click();
+  await ana.keyboard.press("Escape");
+  await caio.getByText("Você foi mandado para a prisão").waitFor();
+  await caio.getByRole("status").filter({ hasText: "Você já pode sair: entre num canal de voz." }).waitFor({ timeout: 25_000 });
+  await caio.getByRole("button", { name: "Conversa", exact: true }).click();
+  await caio.getByText("Conectado em Conversa").waitFor();
+  await prisoners(beto).first().waitFor({ state: "detached" });
+  await until("Beto vê Caio em Conversa", () => inChannel(beto, "Conversa"), (l) => l.some((t) => t.includes("Caio")));
+  await (await openCard(beto, "Caio")).getByText("Foi para a prisão 2 vezes").waitFor();
+  await beto.keyboard.press("Escape");
+  console.log("  ok  Prisão: depois de 15 s o preso sai sozinho para o canal que quiser");
   await caio.getByRole("button", { name: "Sair do canal de voz" }).click();
   await beto.getByRole("button", { name: "Sair do canal de voz" }).click();
 

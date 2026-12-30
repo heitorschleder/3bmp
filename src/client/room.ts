@@ -86,7 +86,7 @@ export class RoomClient {
       me: () => this.me.value,
       peers: () => this.peers.value,
       silenced: () => this.account.value.silenced,
-      jailed: () => this.account.value.jailed,
+      jailLeft: () => (this.account.value.jailed ? Math.max(0, this.account.value.jailedUntil - Date.now()) : 0),
       notice: (text) => (this.notice.value = text),
     });
     document.addEventListener("visibilitychange", this.visibility);

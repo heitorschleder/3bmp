@@ -25,7 +25,8 @@ interface Api {
   /** Silenciado pela moderação: o microfone não liga. */
   silenced(): boolean;
   /** Na prisão: não entra em canal de voz. */
-  jailed(): boolean;
+  /** Quanto falta (ms) para poder sair da prisão sozinho; 0 se solto ou já pode sair. */
+  jailLeft(): number;
   /** Avisos para a pessoa (erros e a saída por inatividade). */
   notice(text: string): void;
 }
@@ -69,7 +70,8 @@ export class Voice {
   /** Entra (ou troca de) canal. Precisa ser chamado de um clique: o navegador exige para o microfone e o som. */
   async join(channel: VoiceChannel) {
     if (this.channel.value === channel && this.status.value !== "off") return;
-    if (this.api.jailed()) return this.api.notice("Você está na prisão: lá não tem canal de voz. Espere alguém soltar você.");
+    const left = this.api.jailLeft();
+    if (left > 0) return this.api.notice(`Você está na prisão. Pode sair sozinho em ${Math.ceil(left / 1000)} s.`);
     if (!this.mic) {
       // 48 kHz: a taxa do Opus e a que o RNNoise espera.
       this.ctx ??= new AudioContext({ sampleRate: 48_000 });

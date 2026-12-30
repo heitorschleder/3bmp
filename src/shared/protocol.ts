@@ -13,6 +13,8 @@ export interface ShareInfo {
 
 /** Nome da sala da prisão, que fica embaixo dos canais de voz. */
 export const JAIL = "Prisão";
+/** Depois desse tempo preso, a pessoa pode sair sozinha entrando num canal de voz. */
+export const JAIL_MIN_MS = 15_000;
 
 /** Canais de voz de toda sala. */
 export const VOICE_CHANNELS = ["Geral", "Partida", "Partida 2", "Partida 3", "Conversa"] as const;
@@ -123,6 +125,8 @@ export interface Account {
   jailed: boolean;
   /** Quantas vezes já foi mandada para a prisão. */
   jailCount: number;
+  /** Presa: a partir de quando (ms desde 1970) pode sair sozinha entrando num canal de voz. 0 se solta. */
+  jailedUntil: number;
 }
 export const USERNAME = /^[a-z0-9_.-]{3,20}$/;
 export const PASSWORD_MIN = 8;

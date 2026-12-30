@@ -297,7 +297,14 @@ export class Room extends DurableObject<Env> {
 
     voiceJoin: async (ws, { channel, sdp, mid }) => {
       if (!isVoiceChannel(channel) || !str(sdp) || !str(mid)) throw new Error("Pedido inválido");
-      if (this.accounts.get(member(ws)!.id)?.jailed) throw new Error("Na prisão não tem canal de voz");
+      const me = this.accounts.get(member(ws)!.id);
+      if (me?.jailed) {
+        // Depois de JAIL_MIN_MS preso, entrar num canal de voz solta a pessoa.
+        const left = Math.ceil((me.jailedUntil - Date.now()) / 1000);
+        if (left > 0) throw new Error(`Você está na prisão. Pode sair sozinho em ${left} s.`);
+        this.accounts.setJailed(me.id, false);
+        this.broadcastAccounts();
+      }
       await this.withinLimit();
       const res = await this.sfu.publish(sdp, [{ mid, trackName: "voice" }]);
       update(ws, (m) => {

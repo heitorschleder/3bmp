@@ -155,6 +155,7 @@ function Channel({ channel, here, disabled, members, me, speaking, room }: {
 /**
  * A prisão: sem canal de voz e sem começar a compartilhar a tela (quem já compartilhava continua).
  * Ninguém entra por conta própria; quem tem o poder Mover pessoas arrasta alguém para cá, ou usa o cartão.
+ * Depois de JAIL_MIN_MS, o preso sai sozinho entrando num canal de voz.
  */
 function Jail({ room }: { room: RoomClient }) {
   const [over, setOver] = useState(false);
@@ -206,7 +207,25 @@ function Jail({ room }: { room: RoomClient }) {
           })}
         </ul>
       )}
+      {room.account.value.jailed && <JailTimer until={room.account.value.jailedUntil} />}
     </li>
+  );
+}
+
+/** Para quem está preso: quanto falta para poder sair, e depois como sair. */
+function JailTimer({ until }: { until: number }) {
+  const [now, setNow] = useState(Date.now);
+  const left = Math.ceil((until - now) / 1000);
+  useEffect(() => {
+    if (left <= 0) return;
+    // Acorda logo depois de virar o segundo.
+    const t = setTimeout(() => setNow(Date.now()), ((until - Date.now()) % 1000 || 1000) + 20);
+    return () => clearTimeout(t);
+  }, [now, until]);
+  return (
+    <p role="status" class="px-2 pb-1.5 pl-8 text-xs text-muted-foreground">
+      {left > 0 ? `Você pode sair sozinho em ${left} s.` : "Você já pode sair: entre num canal de voz."}
+    </p>
   );
 }
 

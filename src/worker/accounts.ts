@@ -1,4 +1,4 @@
-import { PASSWORD_MAX, PASSWORD_MIN, USERNAME, cleanNick, type Account } from "../shared/protocol";
+import { JAIL_MIN_MS, PASSWORD_MAX, PASSWORD_MIN, USERNAME, cleanNick, type Account } from "../shared/protocol";
 
 const ITERATIONS = 100_000; // o máximo que o Workers aceita no PBKDF2
 const DAY = 24 * 60 * 60 * 1000;
@@ -11,7 +11,7 @@ const LOCK_MS = 15 * 60_000;
 const READABLE = "abcdefghjkmnpqrstuvwxyz23456789";
 
 interface Row extends Record<string, SqlStorageValue> {
-  id: string; username: string; nick: string; avatar: string | null; silenced: number; jailed: number; jail_count: number;
+  id: string; username: string; nick: string; avatar: string | null; silenced: number; jailed: number; jail_count: number; jailed_at: number;
 }
 
 const hex = (bytes: ArrayBuffer | Uint8Array) =>
@@ -44,9 +44,9 @@ function checkPassword(password: unknown): asserts password is string {
 
 const toAccount = (r: Row): Account => ({
   id: r.id, username: r.username, nick: r.nick, avatar: r.avatar, silenced: !!r.silenced,
-  jailed: !!r.jailed, jailCount: r.jail_count,
+  jailed: !!r.jailed, jailCount: r.jail_count, jailedUntil: r.jailed ? r.jailed_at + JAIL_MIN_MS : 0,
 });
-const COLUMNS = "id, username, nick, avatar, silenced, jailed, jail_count";
+const COLUMNS = "id, username, nick, avatar, silenced, jailed, jail_count, jailed_at";
 
 /** Contas e sessões, no SQLite da sala. As senhas ficam só como PBKDF2 com sal. */
 export class Accounts {
@@ -63,6 +63,7 @@ export class Accounts {
     const have = new Set(sql.exec<{ name: string }>(`SELECT name FROM pragma_table_info('accounts')`).toArray().map((c) => c.name));
     if (!have.has("jailed")) sql.exec(`ALTER TABLE accounts ADD COLUMN jailed INTEGER NOT NULL DEFAULT 0`);
     if (!have.has("jail_count")) sql.exec(`ALTER TABLE accounts ADD COLUMN jail_count INTEGER NOT NULL DEFAULT 0`);
+    if (!have.has("jailed_at")) sql.exec(`ALTER TABLE accounts ADD COLUMN jailed_at INTEGER NOT NULL DEFAULT 0`);
   }
 
   async register(username: unknown, password: unknown, nick: unknown): Promise<Account> {
@@ -162,7 +163,7 @@ export class Accounts {
 
   /** Prende (somando uma ida à prisão, se ainda não estava) ou solta. */
   setJailed(id: string, on: boolean) {
-    if (on) this.sql.exec(`UPDATE accounts SET jailed = 1, jail_count = jail_count + 1 WHERE id = ? AND jailed = 0`, id);
+    if (on) this.sql.exec(`UPDATE accounts SET jailed = 1, jail_count = jail_count + 1, jailed_at = ? WHERE id = ? AND jailed = 0`, Date.now(), id);
     else this.sql.exec(`UPDATE accounts SET jailed = 0 WHERE id = ?`, id);
   }
 

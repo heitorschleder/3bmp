@@ -73,6 +73,11 @@ describe("contas", () => {
     a.setJailed(ana.id, false);
     a.setJailed(ana.id, true);
     expect(a.get(ana.id)).toMatchObject({ jailed: true, jailCount: 2 });
+    const until = a.get(ana.id)!.jailedUntil;
+    expect(until - Date.now()).toBeGreaterThan(14_000);
+    expect(until - Date.now()).toBeLessThanOrEqual(15_000);
+    a.setJailed(ana.id, false);
+    expect(a.get(ana.id)!.jailedUntil).toBe(0);
   });
 
   it("silêncio fica gravado e conta removida some", async () => {
