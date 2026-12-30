@@ -223,7 +223,8 @@ export interface Requests {
   casinoSit: { in: { seat: number }; out: {} };
   casinoStand: { in: {}; out: {} };
   /** Aposta principal e laterais (Perfect Pairs e 21+3; 0 para não apostar). */
-  casinoBet: { in: { main: number; pairs: number; three: number }; out: {} };
+  /** `allIn`: aposta todas as fichas na principal (passa do limite da mesa); `main` e as laterais são ignorados. */
+  casinoBet: { in: { main: number; pairs: number; three: number; allIn?: boolean }; out: {} };
   casinoInsurance: { in: { take: boolean }; out: {} };
   casinoAct: { in: { action: Action }; out: {} };
   /** Pede 1.000 fichas emprestadas, ou paga 1.000 da dívida. */

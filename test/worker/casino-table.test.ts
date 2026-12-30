@@ -21,7 +21,8 @@ function fakeBank(refuse = false) {
 }
 
 // Mesa com sapato viciado. Ordem de saída: jogadores, carta aberta, jogadores, carta virada, depois as compras.
-const rigged = (spec: string) => new Table(() => riggedShoe(spec));
+// Dealer sem pausa entre as cartas (dealerMs 0): os testes de regra veem a rodada paga na hora.
+const rigged = (spec: string) => new Table(() => riggedShoe(spec), CASINO.turnMs, 0);
 
 function solo(spec: string, main = 100, pairs = 0, three = 0) {
   const table = rigged(spec);
@@ -334,7 +335,7 @@ describe("estado salvo", () => {
     const spec = "8♠,9♥,8♦,7♣,3♥,2♣,10♦";
     const { table, bank } = solo(spec);
     table.act(bank, "ana", "split", 1000);
-    const copy = Table.fromJSON(table.toJSON(), () => riggedShoe(spec));
+    const copy = Table.fromJSON(table.toJSON(), () => riggedShoe(spec), CASINO.turnMs, 0);
     expect(copy.view()).toEqual(table.view());
     expect(copy.wake()).toBe(table.wake());
     const b2 = fakeBank();
@@ -421,12 +422,12 @@ describe("ações fora da hora", () => {
     const { bank, of } = fakeBank();
     expect(() => table.bet(bank, "ana", 100, 0, 0, 0)).toThrow("Sente numa cadeira para apostar");
     table.sit("ana", 0);
-    expect(() => table.bet(bank, "ana", 9, 0, 0, 0)).toThrow("Aposta entre 10 e 500");
-    expect(() => table.bet(bank, "ana", 501, 0, 0, 0)).toThrow("Aposta entre 10 e 500");
-    expect(() => table.bet(bank, "ana", 10.5, 0, 0, 0)).toThrow("Aposta entre 10 e 500");
-    expect(() => table.bet(bank, "ana", 100, 101, 0, 0)).toThrow("Aposta lateral até 100");
-    expect(() => table.bet(bank, "ana", 100, 0, -1, 0)).toThrow("Aposta lateral até 100");
-    // As fichas são de 5, 25, 100 e 500: toda aposta é múltipla de 5.
+    expect(() => table.bet(bank, "ana", 9, 0, 0, 0)).toThrow("Aposta entre 10 e 2000");
+    expect(() => table.bet(bank, "ana", 2001, 0, 0, 0)).toThrow("Aposta entre 10 e 2000");
+    expect(() => table.bet(bank, "ana", 10.5, 0, 0, 0)).toThrow("Aposta entre 10 e 2000");
+    expect(() => table.bet(bank, "ana", 100, 251, 0, 0)).toThrow("Aposta lateral até 250");
+    expect(() => table.bet(bank, "ana", 100, 0, -1, 0)).toThrow("Aposta lateral até 250");
+    // As fichas são de 5, 25, 100, 500 e 1000: toda aposta é múltipla de 5.
     expect(() => table.bet(bank, "ana", 12, 0, 0, 0)).toThrow("Aposte em múltiplos de 5");
     expect(() => table.bet(bank, "ana", 100, 7, 0, 0)).toThrow("Aposte em múltiplos de 5");
     expect(() => table.bet(bank, "ana", 100, 0, 33, 0)).toThrow("Aposte em múltiplos de 5");
@@ -491,5 +492,129 @@ describe("prazo da vez encurtado (CASINO_TURN_MS dos testes)", () => {
     loaded.insurance(bank, "ana", false, 2000);
     expect(loaded.view().phase).toBe("playing");
     expect(loaded.wake()).toBe(5000);
+  });
+});
+
+describe("vez do dealer, uma carta por vez", () => {
+  // Ana para em 20; o dealer mostra 2 e 3 e precisa de 10♦ e depois 6♣ para chegar a 21.
+  const start = () => {
+    const table = new Table(() => riggedShoe("10♠,2♥,Q♦,3♣,10♦,6♣"));
+    const b = fakeBank();
+    table.sit("ana", 0);
+    table.bet(b.bank, "ana", 100, 0, 0, 0);
+    table.act(b.bank, "ana", "stand", 1000);
+    return { table, ...b };
+  };
+
+  it("vira a carta escondida, depois puxa uma carta a cada passo e só então paga", () => {
+    const { table, bank, of } = start();
+    let view = table.view();
+    expect(view.phase).toBe("dealer");
+    expect(view.dealer.cards).toEqual([{ r: "2", s: "♥" }, { r: "3", s: "♣" }]);
+    expect(table.wake()).toBe(1000 + CASINO.dealerMs);
+    table.tick(bank, 1000 + CASINO.dealerMs - 1);
+    expect(table.view().dealer.cards).toHaveLength(2);
+    table.tick(bank, 1000 + CASINO.dealerMs);
+    view = table.view();
+    expect(view.phase).toBe("dealer");
+    expect(view.dealer.cards).toHaveLength(3);
+    expect(of("ana")).toBe(-100);
+    table.tick(bank, 1000 + 2 * CASINO.dealerMs);
+    expect(table.view().dealer.cards).toHaveLength(4);
+    expect(table.view().phase).toBe("dealer");
+    table.tick(bank, 1000 + 3 * CASINO.dealerMs);
+    view = table.view();
+    expect(view.phase).toBe("settled");
+    expect(view.dealer.total).toBe(21);
+    expect(view.seats[0]!.hands[0]!.result).toBe("lose");
+    // Paga a rodada, só resta o prazo de quem ficar parado (contado da última jogada, em 1000).
+    expect(table.wake()).toBe(1000 + CASINO.awayMs);
+  });
+
+  it("um tick atrasado alcança todos os passos de uma vez", () => {
+    const { table, bank } = start();
+    table.tick(bank, 60_000);
+    expect(table.view().phase).toBe("settled");
+    expect(table.view().dealer.cards).toHaveLength(4);
+  });
+
+  it("recarregar no meio da vez do dealer continua de onde parou", () => {
+    const { table, bank } = start();
+    table.tick(bank, 1000 + CASINO.dealerMs);
+    const copy = Table.fromJSON(table.toJSON(), () => riggedShoe("10♠,2♥,Q♦,3♣,10♦,6♣"));
+    expect(copy.view()).toEqual(table.view());
+    copy.tick(bank, 1000 + 3 * CASINO.dealerMs);
+    expect(copy.view().phase).toBe("settled");
+  });
+
+  it("sem mão viva o dealer só vira a carta e paga", () => {
+    const table = new Table(() => riggedShoe("10♠,2♥,Q♦,3♣,K♦"));
+    const { bank } = fakeBank();
+    table.sit("ana", 0);
+    table.bet(bank, "ana", 100, 0, 0, 0);
+    table.act(bank, "ana", "hit", 1000);
+    expect(table.view().phase).toBe("dealer");
+    table.tick(bank, 1000 + CASINO.dealerMs);
+    expect(table.view().phase).toBe("settled");
+    expect(table.view().dealer.cards).toHaveLength(2);
+  });
+
+  it("apostar ou agir durante a vez do dealer é recusado", () => {
+    const { table, bank } = start();
+    expect(() => table.act(bank, "ana", "hit", 1100)).toThrow("Não é a sua vez");
+    expect(() => table.bet(bank, "ana", 100, 0, 0, 1100)).toThrow("Apostas fechadas");
+  });
+});
+
+describe("all-in", () => {
+  it("passa do limite da mesa, mas não do mínimo", () => {
+    const table = rigged("10♠,9♥,Q♦,7♣,5♥");
+    const { bank, of } = fakeBank();
+    table.sit("ana", 0);
+    expect(() => table.bet(bank, "ana", 5, 0, 0, 0, true)).toThrow("All-in precisa de pelo menos 10 fichas");
+    table.bet(bank, "ana", 25_000, 0, 0, 0, true);
+    expect(of("ana")).toBe(-25_000);
+    expect(table.view().seats[0]!.bet).toEqual({ main: 25_000, pairs: 0, three: 0 });
+  });
+});
+
+describe("parado na mesa por 5 minutos", () => {
+  it("quem senta e não aposta sai da cadeira depois de awayMs", () => {
+    const table = rigged("10♠,9♥,Q♦,7♣,5♥");
+    const { bank } = fakeBank();
+    table.sit("ana", 0, 1000);
+    expect(table.wake()).toBe(1000 + CASINO.awayMs);
+    table.tick(bank, 1000 + CASINO.awayMs - 1);
+    expect(table.view().seats[0]).not.toBeNull();
+    table.tick(bank, 1000 + CASINO.awayMs);
+    expect(table.view().seats[0]).toBeNull();
+    expect(table.wake()).toBeNull();
+  });
+
+  it("apostar e jogar renovam o prazo; no meio de uma rodada apostada ninguém sai", () => {
+    const table = rigged("10♠,9♥,Q♦,7♣,5♥");
+    const { bank } = fakeBank();
+    table.sit("ana", 0, 0);
+    table.bet(bank, "ana", 100, 0, 0, 60_000);
+    // Na vez dela o prazo de 5 minutos não vale (o da vez, sim).
+    expect(table.wake()).toBe(60_000 + CASINO.turnMs);
+    table.act(bank, "ana", "stand", 70_000);
+    expect(table.view().phase).toBe("settled");
+    expect(table.wake()).toBe(70_000 + CASINO.awayMs);
+    table.tick(bank, 70_000 + CASINO.awayMs);
+    expect(table.view().seats[0]).toBeNull();
+  });
+
+  it("mesa salva antes do prazo existir conta a partir do próximo tick", () => {
+    const table = rigged("10♠,9♥,Q♦,7♣,5♥");
+    const { bank } = fakeBank();
+    table.sit("ana", 0, 0);
+    const old = JSON.parse(table.toJSON());
+    delete old.seats[0].seen;
+    const loaded = Table.fromJSON(JSON.stringify(old), undefined, CASINO.turnMs, 0);
+    expect(loaded.wake()).toBeNull();
+    loaded.tick(bank, 50_000);
+    expect(loaded.view().seats[0]).not.toBeNull();
+    expect(loaded.wake()).toBe(50_000 + CASINO.awayMs);
   });
 });

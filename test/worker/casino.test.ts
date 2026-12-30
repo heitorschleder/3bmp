@@ -9,7 +9,7 @@ const ANA_WINS = "10♠,9♣,7♦,Q♥,8♥,10♣";
 function setup(nicks: Record<string, string> = { ana: "Ana", beto: "Beto" }) {
   const sql = memorySql();
   const people = Object.entries(nicks).map(([id, nick]) => ({ id, nick }));
-  const open = () => new Casino(sql, ANA_WINS, () => people);
+  const open = () => new Casino(sql, ANA_WINS, () => people, { dealerMs: 0 });
   const ids = () => people.map((p) => p.id);
   return { sql, people, open, ids, casino: open() };
 }
@@ -186,7 +186,7 @@ describe("Casino", () => {
       }
     };
     const people = [{ id: "ana", nick: "Ana" }, { id: "beto", nick: "Beto" }];
-    const casino = new Casino(sql, ANA_WINS, () => people, undefined, transaction);
+    const casino = new Casino(sql, ANA_WINS, () => people, { dealerMs: 0 }, transaction);
     const ids = ["ana", "beto"];
     deal(casino);
     casino.handle("casinoAct", "ana", { action: "stand" }, 1000);
@@ -210,5 +210,15 @@ describe("Casino", () => {
     expect(() => casino.handle("casinoSit", "ana", { seat: 3 }, 1000)).toThrow("Você já está sentado");
     expect(casino.view().turn).toEqual({ seat: 0, hand: 0 });
     expect(chips(casino, ids(), "ana")).toBe(900);
+  });
+
+  it("all-in aposta todas as fichas, arredondadas nos 5, e ignora o que veio no pedido", () => {
+    const { casino, ids } = setup({ ana: "Ana" });
+    casino.handle("casinoLoan", "ana", {}, 0);
+    casino.handle("casinoSit", "ana", { seat: 0 }, 0);
+    casino.handle("casinoBet", "ana", { main: 10, pairs: 50, three: 50, allIn: true }, 0);
+    expect(casino.view().seats[0]!.bet).toEqual({ main: 2000, pairs: 0, three: 0 });
+    // As 2.000 fichas (1.000 do começo e 1.000 emprestadas) estão na mesa.
+    expect(chips(casino, ids(), "ana")).toBe(0);
   });
 });

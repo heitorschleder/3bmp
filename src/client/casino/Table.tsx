@@ -17,13 +17,14 @@ const PHASES: Record<Phase, string> = {
 const RESULTS: Record<NonNullable<PublicHand["result"]>, [label: string, tone: string]> = {
   blackjack: ["Blackjack!", "bg-[#e3c47d] text-[#1a1408]"],
   win: ["Ganhou", "bg-[#2f8f5b] text-white"],
-  push: ["Empate", "bg-[#55524c] text-white"],
+  // Empate: a aposta volta inteira, sem prêmio e sem perda.
+  push: ["Empate, aposta de volta", "bg-[#55524c] text-white"],
   lose: ["Perdeu", "bg-black/60 text-[#e0796f]"],
   bust: ["Estourou", "bg-[#8c2a22] text-white"],
 };
 
 // Cadeiras num arco: a do meio mais perto de quem olha, as das pontas subindo para o dealer.
-const lift = (i: number) => `${-((i - (CASINO.seats - 1) / 2) ** 2) * 7}px`;
+const lift = (i: number) => `${-((i - (CASINO.seats - 1) / 2) ** 2) * 5}px`;
 
 /** Total da mão: o mole aparece com os dois valores (7/17), menos no 21. */
 function total(cards: CardData[]) {
@@ -46,73 +47,82 @@ export default function Table({ room }: { room: RoomClient }) {
 
   return (
     // contain: a largura da fileira de cadeiras não pode alargar a página no celular; ela rola dentro da mesa.
-    <section ref={root} aria-label="Mesa de blackjack" class="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0a0c0b] [contain:inline-size]">
-      <header class="flex items-center gap-3 border-b px-4 py-2">
-        <h2 class="font-display text-xl tracking-wide">{PHASES[table.phase]}</h2>
-        {table.round > 0 && <span class="text-sm tabular-nums text-muted-foreground">Rodada {fmt(table.round)}</span>}
+    <section ref={root} aria-label="Mesa de blackjack" class="flex min-h-0 flex-1 flex-col bg-[#0a0c0b] [contain:inline-size]">
+      {/* No alto: o saldo à esquerda, o momento da rodada e o ranking à direita. */}
+      <header class="flex flex-wrap items-center gap-x-5 gap-y-2 border-b px-4 py-2.5">
+        <Bank room={room} />
         <span class="flex-1" />
+        <div class="flex items-baseline gap-2">
+          <h2 class="font-display text-xl tracking-wide">{PHASES[table.phase]}</h2>
+          {table.round > 0 && <span class="text-sm tabular-nums text-muted-foreground">Rodada {fmt(table.round)}</span>}
+        </div>
         <Ranking room={room} />
       </header>
 
-      {/* O feltro: a única coisa ousada da tela. Inclinado em perspectiva, só com CSS. */}
-      <div class="relative isolate flex min-h-[26rem] flex-1 flex-col overflow-hidden [perspective:1100px]">
-        <div aria-hidden class="absolute -inset-x-[8%] top-[2%] -bottom-[28%] -z-10 origin-top rounded-b-[50%_42%] border-[14px] border-t-0 border-[#2a1b12] bg-[radial-gradient(ellipse_at_50%_18%,#1f6e55_0%,#11463a_45%,#0a2c24_100%)] shadow-[inset_0_0_0_2px_#c8a45a,inset_0_30px_80px_rgba(0,0,0,.45),0_30px_60px_rgba(0,0,0,.6)] [transform:rotateX(28deg)]">
-          <svg viewBox="0 0 1000 520" class="absolute inset-x-0 top-[9%] w-full" fill="none">
-            <path id="felt-arc" d="M150,150 Q500,430 850,150" />
-            <path id="felt-arc-2" d="M170,195 Q500,470 830,195" />
-            <text class="fill-[#e3c47d]/70 font-display" font-size="34" letter-spacing="6" text-anchor="middle">
-              <textPath href="#felt-arc" startOffset="50%">BLACKJACK PAGA 3 PARA 2</textPath>
-            </text>
-            <text class="fill-white/30 font-display" font-size="20" letter-spacing="4" text-anchor="middle">
-              <textPath href="#felt-arc-2" startOffset="50%">O DEALER PARA EM TODO 17 · SEGURO PAGA 2 PARA 1</textPath>
-            </text>
-          </svg>
+      {/* A mesa rola por dentro quando a janela é baixa: nenhuma cadeira fica escondida atrás dos controles. */}
+      <div class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+        {/* O feltro: a única coisa ousada da tela. Inclinado em perspectiva, só com CSS. */}
+        <div class="relative isolate flex min-h-full flex-col overflow-hidden [perspective:1100px]">
+          <div aria-hidden class="absolute -inset-x-[8%] top-[2%] -bottom-[28%] -z-10 origin-top rounded-b-[50%_42%] border-[14px] border-t-0 border-[#2a1b12] bg-[radial-gradient(ellipse_at_50%_18%,#1f6e55_0%,#11463a_45%,#0a2c24_100%)] shadow-[inset_0_0_0_2px_#c8a45a,inset_0_30px_80px_rgba(0,0,0,.45),0_30px_60px_rgba(0,0,0,.6)] [transform:rotateX(28deg)]">
+            <svg viewBox="0 0 1000 520" class="absolute inset-x-0 top-[12%] w-full" fill="none">
+              <path id="felt-arc" d="M140,170 Q500,440 860,170" />
+              <text class="fill-[#e3c47d]/60 font-display" font-size="44" letter-spacing="7" text-anchor="middle">
+                <textPath href="#felt-arc" startOffset="50%">CASSININHO DOS GURIZES</textPath>
+              </text>
+            </svg>
+          </div>
+
+          <Shoe />
+          <Dealer table={table} />
+
+          <ol aria-label="Cadeiras"
+            class="mt-auto flex snap-x items-end gap-2 overflow-x-auto px-3 pt-10 pb-4 md:justify-between md:overflow-visible md:px-5">
+            {table.seats.map((seat, i) => (
+              <li key={i} class="w-36 shrink-0 snap-center md:w-auto md:max-w-44 md:min-w-0 md:flex-1 md:shrink" style={{ "--lift": lift(i) }}>
+                <div class="md:translate-y-[var(--lift)]">
+                  {seat
+                    ? <Seat room={room} table={table} seat={seat} index={i} nick={nick(seat.account)} mine={i === mine} />
+                    : <Empty room={room} index={i} canSit={!seated} />}
+                </div>
+              </li>
+            ))}
+          </ol>
+          {/* Camada das partículas e das fichas voando: por cima de tudo, sem pegar cliques. */}
+          <div data-fx aria-hidden class="pointer-events-none absolute inset-0 z-20 overflow-hidden" />
         </div>
-
-        {/* O sapato, de onde as cartas saem. */}
-        <div data-shoe aria-hidden class="absolute top-4 right-5 h-[70px] w-[58px] rotate-[8deg] md:right-10">
-          <span class="absolute inset-0 translate-x-[5px] translate-y-[4px] rounded-[7px] bg-[#2a1b12] shadow-[0_6px_14px_rgba(0,0,0,.55)]" />
-          <span class="card-back absolute inset-0 rounded-[6px]" style={{ transform: "none" }} />
-          <span class="absolute inset-x-[-3px] bottom-[-4px] h-[26px] rounded-b-[7px] rounded-t-[3px] border-t-2 border-[#c8a45a]/70 bg-[linear-gradient(#3a2618,#20140c)]" />
-        </div>
-
-        <Dealer table={table} />
-
-        <ol aria-label="Cadeiras"
-          class="mt-auto flex snap-x items-end gap-2 overflow-x-auto px-3 pt-24 pb-4 md:justify-between md:overflow-visible md:px-6">
-          {table.seats.map((seat, i) => (
-            <li key={i} class="w-28 shrink-0 snap-center md:w-auto md:max-w-32 md:flex-1 md:shrink" style={{ "--lift": lift(i) }}>
-              <div class="md:translate-y-[var(--lift)]">
-                {seat
-                  ? <Seat room={room} table={table} seat={seat} index={i} nick={nick(seat.account)} mine={i === mine} />
-                  : <Empty room={room} index={i} canSit={!seated} />}
-              </div>
-            </li>
-          ))}
-        </ol>
-        {/* Camada das partículas e das fichas voando: por cima de tudo, sem pegar cliques. */}
-        <div data-fx aria-hidden class="pointer-events-none absolute inset-0 z-20 overflow-hidden" />
       </div>
 
       <footer class="grid gap-3 border-t bg-card px-4 py-3">
-        {table.deadline !== null && (
+        {/* A vez do dealer anda sozinha: sem barra de prazo. */}
+        {table.deadline !== null && table.phase !== "dealer" && (
           <Deadline deadline={table.deadline} total={table.phase === "betting" ? CASINO.betMs : CASINO.turnMs} />
         )}
         <Dock room={room} table={table} mine={mine} nick={nick} />
-        <div class="border-t pt-3"><Bank room={room} /></div>
       </footer>
     </section>
+  );
+}
+
+/** O sapato do dealer: um monte de cartas viradas, com o mesmo verso das cartas da mesa. */
+function Shoe() {
+  return (
+    <div data-shoe aria-hidden class="absolute top-5 right-6 h-[84px] w-[60px] rotate-[10deg] md:right-10">
+      {[3, 2, 1, 0].map((n) => (
+        <span key={n} class="card-back absolute inset-0 rounded-[7px]"
+          style={{ transform: `translate(${n * 2.5}px, ${n * 2}px)` }} />
+      ))}
+    </div>
   );
 }
 
 function Dealer({ table }: { table: TableView }) {
   const { cards, total: points } = table.dealer;
   return (
-    <div role="group" aria-label="Dealer" data-dealer class="flex flex-col items-center gap-1.5 pt-5">
+    <div role="group" aria-label="Dealer" data-dealer class="flex flex-col items-center gap-1.5 pt-4">
       <p class="font-display text-sm tracking-[0.2em] text-white/50">DEALER</p>
-      <div data-dealer-cards class="flex min-h-[76px] items-center">
-        {cards.length ? cards.map((card, i) => <span key={i} data-card={`d-${i}`} class={i ? "-ml-6" : ""}><Card card={card} size="lg" /></span>)
-          : <span class="h-[76px] w-[54px] rounded-[6px] border border-dashed border-white/15" />}
+      <div data-dealer-cards class="flex min-h-[118px] items-center">
+        {cards.length ? cards.map((card, i) => <span key={i} data-card={`d-${i}`} class={i ? "-ml-10" : ""}><Card card={card} size="lg" /></span>)
+          : <span class="h-[118px] w-[84px] rounded-[8px] border border-dashed border-white/15" />}
       </div>
       {points !== null && (
         <span data-badge class="rounded-full bg-black/50 px-2.5 font-display text-lg tabular-nums text-white">
@@ -128,7 +138,7 @@ function Dealer({ table }: { table: TableView }) {
 
 function Empty({ room, index, canSit }: { room: RoomClient; index: number; canSit: boolean }) {
   const [busy, setBusy] = useState(false);
-  const circle = "mx-auto grid size-16 place-items-center rounded-full border-2 border-dashed font-display text-sm leading-tight";
+  const circle = "mx-auto grid size-20 place-items-center rounded-full border-2 border-dashed font-display text-sm leading-tight";
   if (!canSit) {
     return <div class={`${circle} border-white/10 text-white/25`}>Cadeira {index + 1}</div>;
   }
@@ -155,21 +165,34 @@ function Seat({ room, table, seat, index, nick, mine }: {
   const sideNet = side && seat.bet ? side.paid - seat.bet.pairs - seat.bet.three : 0;
   return (
     <div role="group" aria-label={`Cadeira ${index + 1}: ${nick}`} class="flex flex-col items-center gap-1.5 text-center">
+      {/* As fichas apostadas ficam acima das cartas, como na mesa de verdade. */}
+      {seat.bet && (
+        <div class="flex flex-wrap items-center justify-center gap-1 tabular-nums">
+          <span data-chips={index} title="Aposta principal"
+            class="grid min-w-11 place-items-center rounded-full border-[3px] border-dashed border-[#e3c47d]/70 bg-[#1c1c1c] px-2 py-1 font-display text-base leading-none text-[#e3c47d] shadow-[0_2px_0_#000,0_0_0_2px_#1c1c1c]">
+            {fmt(seat.hands.reduce((sum, hand) => sum + hand.bet, 0) || seat.bet.main)}
+          </span>
+          {seat.bet.pairs > 0 && <span class="rounded-full bg-black/50 px-1.5 py-0.5 text-[11px] text-white/85" title="Perfect Pairs">PP {fmt(seat.bet.pairs)}</span>}
+          {seat.bet.three > 0 && <span class="rounded-full bg-black/50 px-1.5 py-0.5 text-[11px] text-white/85" title="21+3">21+3 {fmt(seat.bet.three)}</span>}
+        </div>
+      )}
+
       <div class="flex flex-col items-center gap-1">
         {seat.hands.map((hand, h) => {
           const turn = playing && seat.active === h;
           // `paid` é o que voltou (aposta mais prêmio): o selo mostra só o lucro. `bet` já inclui a dobra.
           const profit = (hand.paid ?? 0) - hand.bet;
+          const long = hand.cards.length > 3;
           return (
-            <div key={h} data-hand={`${index}-${h}`} class={`flex flex-col items-center gap-0.5 rounded-lg p-1 ${turn ? "bg-[#e3c47d]/15 ring-2 ring-[#e3c47d]" : ""}`}>
+            <div key={h} data-hand={`${index}-${h}`} class={`flex flex-col items-center gap-1 rounded-xl p-1 ${turn ? "bg-[#e3c47d]/15 ring-2 ring-[#e3c47d]" : ""}`}>
               {/* Cada carta cobre a anterior só até o índice do canto, que continua à vista. Mãos longas apertam mais. */}
               <div class="flex">
                 {hand.cards.map((card, c) => (
-                  <span key={c} data-card={`s${index}-${h}-${c}`} class={c ? (hand.cards.length > 4 ? "-ml-8" : "-ml-7") : ""}><Card card={card} /></span>
+                  <span key={c} data-card={`s${index}-${h}-${c}`} class={c ? (long ? "-ml-[54px]" : "-ml-[48px]") : ""}><Card card={card} /></span>
                 ))}
               </div>
-              <div data-badge class="flex items-center gap-1">
-                <span class="rounded-full bg-black/55 px-2 font-display text-base tabular-nums text-white">{total(hand.cards)}</span>
+              <div data-badge class="flex flex-wrap items-center justify-center gap-1">
+                <span class="rounded-full bg-black/60 px-2.5 font-display text-lg tabular-nums text-white">{total(hand.cards)}</span>
                 {hand.result && (
                   <span class={`whitespace-nowrap rounded-full px-2 font-display text-sm tracking-wide ${RESULTS[hand.result][1]}`}>
                     {RESULTS[hand.result][0]}{profit > 0 ? ` +${fmt(profit)}` : ""}
@@ -182,15 +205,6 @@ function Seat({ room, table, seat, index, nick, mine }: {
         })}
       </div>
 
-      {seat.bet && (
-        <div class="flex flex-wrap justify-center gap-1 text-[11px] tabular-nums">
-          <span data-chips={index} class="rounded-full bg-[#1c1c1c] px-2 py-0.5 font-display text-sm text-[#e3c47d] shadow-[0_0_0_2px_rgba(227,196,125,.5)]">
-            {fmt(seat.hands.reduce((sum, hand) => sum + hand.bet, 0) || seat.bet.main)}
-          </span>
-          {seat.bet.pairs > 0 && <span class="rounded-full bg-black/40 px-1.5 py-0.5 text-white/80" title="Perfect Pairs">PP {fmt(seat.bet.pairs)}</span>}
-          {seat.bet.three > 0 && <span class="rounded-full bg-black/40 px-1.5 py-0.5 text-white/80" title="21+3">21+3 {fmt(seat.bet.three)}</span>}
-        </div>
-      )}
       {side && (side.pairs || side.three) && (
         <p data-side={index} class="rounded-md bg-[#e3c47d]/15 px-1.5 py-0.5 text-[11px] leading-snug text-[#f1dca8]">
           {side.pairs && <span class="block">Perfect Pairs: {PAIR_LABEL[side.pairs]}</span>}

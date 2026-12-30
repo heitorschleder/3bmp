@@ -105,13 +105,13 @@ O histórico fica no SQLite do Durable Object da sala: as últimas 2000 mensagen
 
 Uma mesa de blackjack na própria sala, com o dealer sempre no software e **7 cadeiras**. Abra pelo **Cassino**, embaixo da Prisão: a mesa vira uma aba ao lado de Telas e Chat, e a voz e as telas continuam. Qualquer um assiste; para jogar, sente numa cadeira livre. Quem está na Prisão assiste, mas não senta, e quem é preso sentado termina a mão e é levantado.
 
-A rodada começa quando alguém sentado aposta, e os outros têm 15 s para apostar. Cada mão tem 20 s para jogar; quando o tempo acaba, ela para, e quem deixa acabar em duas rodadas seguidas é levantado.
+A rodada começa quando alguém sentado aposta, e os outros têm 15 s para apostar. Cada mão tem 20 s para jogar; quando o tempo acaba, ela para, e quem deixa acabar em duas rodadas seguidas é levantado. Quem fica 5 minutos sentado sem apostar nem jogar também sai da cadeira, para liberar o lugar.
 
 ### Regras e pagamentos
 
-Seis baralhos, reembaralhados quando passam de ~75%. O dealer para em todo 17, inclusive o mole, e com Ás ou 10 à mostra confere o blackjack antes da vez dos jogadores. Blackjack paga 3 para 2, vitória 1 para 1 e empate devolve a aposta. Dá para dobrar em quaisquer duas cartas (inclusive depois de dividir) e dividir pares até 4 mãos; 10, J, Q e K contam como iguais, e Ases divididos recebem uma carta só. O seguro, contra Ás do dealer, custa metade da aposta e paga 2 para 1. Não há desistência (surrender).
+Seis baralhos, reembaralhados quando passam de ~75%. O dealer para em todo 17, inclusive o mole, e com Ás ou 10 à mostra confere o blackjack antes da vez dos jogadores. Na vez dele, o dealer vira a carta escondida e puxa uma carta de cada vez. Blackjack paga 3 para 2, vitória 1 para 1 e empate devolve a aposta inteira. Dá para dobrar em quaisquer duas cartas (inclusive depois de dividir) e dividir pares até 4 mãos; 10, J, Q e K contam como iguais, e Ases divididos recebem uma carta só. O seguro, contra Ás do dealer, custa metade da aposta e paga 2 para 1. Não há desistência (surrender).
 
-A aposta principal vai de 10 a 500, e há duas laterais opcionais de até 100 cada, pagas logo depois da distribuição:
+A aposta principal vai de 10 a 2.000, em múltiplos de 5 (as fichas são de 5, 25, 100, 500 e 1.000). O botão **All-in** põe todas as suas fichas na principal, mesmo passando de 2.000. Há também duas laterais opcionais de até 250 cada, pagas logo depois da distribuição:
 
 | 21+3 (suas duas cartas e a aberta do dealer) | Paga | Perfect Pairs (suas duas primeiras cartas) | Paga |
 |---|---|---|---|
@@ -125,7 +125,7 @@ O Perfect Pairs pede o mesmo símbolo: K com Q não é par. Na sequência, o Ás
 
 ### Fichas, ranking e temporadas
 
-Não há dinheiro de verdade. Todo mundo começa com **1.000** fichas, e pelo painel **Banca** dá para pedir um empréstimo de 1.000 ou pagar 1.000 da dívida. **Saldo = fichas − dívida**, e pode ficar negativo.
+Não há dinheiro de verdade. Todo mundo começa com **1.000** fichas, e no alto da mesa, ao lado do saldo, dá para pedir um empréstimo de 1.000 ou pagar 1.000 da dívida. **Saldo = fichas − dívida**, e pode ficar negativo.
 
 O **Ranking** ordena todas as contas pelo saldo, com o número de empréstimos e o maior prêmio numa mão. Quem está sozinho no topo é o mais rico (👑) e quem está sozinho no fim é o **PASPALHO** (🤡). Num empate, o título fica com quem já o tinha (sem dono antes, continua sem dono); com todos no mesmo saldo, ninguém tem título. Quando um desses títulos muda de dono, o banner da sala anuncia, com a trombeta.
 

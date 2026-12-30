@@ -27,6 +27,8 @@ interface Seat extends Omit<PublicSeat, "hands" | "active"> {
   leaving: boolean;
   /** Saldo da rodada até agora: créditos menos débitos. */
   net: number;
+  /** Último gesto na mesa (sentar, apostar, jogar, seguro). Mesa salva antes disso não tem: conta do próximo tick. */
+  seen?: number;
 }
 
 interface State {
@@ -52,19 +54,25 @@ const closeAt21 = (hand: Hand) => {
 export class Table {
   private s: State;
 
-  /** `turnMs` é o prazo da vez e do seguro; só os testes o encurtam. */
-  constructor(private shoe: () => Shoe = newShoe, private turnMs: number = CASINO.turnMs) {
+  /**
+   * `turnMs` é o prazo da vez e do seguro; só os testes o encurtam. `dealerMs` é a pausa entre as
+   * cartas do dealer; com 0 (testes de regra) o dealer joga tudo de uma vez.
+   */
+  constructor(
+    private shoe: () => Shoe = newShoe, private turnMs: number = CASINO.turnMs, private dealerMs: number = CASINO.dealerMs,
+  ) {
     this.s = {
       phase: "idle", seats: Array(CASINO.seats).fill(null), dealer: [], turn: null, deadline: null,
       shuffled: false, round: 0, shoe: shoe(), settled: null,
     };
   }
 
-  static fromJSON(json: string, shoe?: () => Shoe, turnMs: number = CASINO.turnMs): Table {
+  static fromJSON(json: string, shoe?: () => Shoe, turnMs: number = CASINO.turnMs, dealerMs: number = CASINO.dealerMs): Table {
     // Sem passar pelo construtor, para não embaralhar um sapato que seria jogado fora.
     const table = Object.create(Table.prototype) as Table;
     table.shoe = shoe ?? newShoe;
     table.turnMs = turnMs;
+    table.dealerMs = dealerMs;
     table.s = JSON.parse(json) as State;
     return table;
   }
@@ -98,12 +106,12 @@ export class Table {
     };
   }
 
-  sit(account: string, seat: number): void {
+  sit(account: string, seat: number, now = 0): void {
     if (!isInt(seat, 0, CASINO.seats - 1)) throw new Error("Cadeira inválida");
     if (this.seatOf(account) !== null) throw new Error("Você já está sentado");
     if (this.s.seats[seat]) throw new Error("Cadeira ocupada");
     this.s.seats[seat] = {
-      account, bet: null, hands: [], insurance: null, streak: 0, idle: 0, missed: false, leaving: false, net: 0,
+      account, bet: null, hands: [], insurance: null, streak: 0, idle: 0, missed: false, leaving: false, net: 0, seen: now,
     };
   }
 
@@ -125,14 +133,16 @@ export class Table {
     if (this.s.phase === "insurance" && this.allInsured()) this.s.deadline = 0;
   }
 
-  bet(bank: Bank, account: string, main: number, pairs: number, three: number, now: number): void {
+  /** `allIn` libera a principal acima do limite da mesa (só o mínimo vale). */
+  bet(bank: Bank, account: string, main: number, pairs: number, three: number, now: number, allIn = false): void {
     const i = this.seatOf(account);
     if (i === null) throw new Error("Sente numa cadeira para apostar");
     const { phase } = this.s;
     if (phase !== "idle" && phase !== "settled" && phase !== "betting") throw new Error("Apostas fechadas");
     const seat = this.s.seats[i]!;
     if (phase === "betting" && seat.bet) throw new Error("Você já apostou");
-    if (!isInt(main, CASINO.minBet, CASINO.maxBet)) throw new Error(`Aposta entre ${CASINO.minBet} e ${CASINO.maxBet}`);
+    if (allIn && !isInt(main, CASINO.minBet, Number.MAX_SAFE_INTEGER)) throw new Error(`All-in precisa de pelo menos ${CASINO.minBet} fichas`);
+    if (!allIn && !isInt(main, CASINO.minBet, CASINO.maxBet)) throw new Error(`Aposta entre ${CASINO.minBet} e ${CASINO.maxBet}`);
     if (!isInt(pairs, 0, CASINO.maxSide) || !isInt(three, 0, CASINO.maxSide)) {
       throw new Error(`Aposta lateral até ${CASINO.maxSide}`);
     }
@@ -142,6 +152,7 @@ export class Table {
     if (phase !== "betting") this.openRound(now);
     seat.bet = { main, pairs, three };
     seat.net = -(main + pairs + three);
+    seat.seen = now;
     if (this.allBet()) this.deal(bank, now);
   }
 
@@ -156,6 +167,7 @@ export class Table {
       seat.net -= cost;
     }
     seat.insurance = take ? cost : 0;
+    seat.seen = now;
     if (this.allInsured()) this.peek(bank, now);
   }
 
@@ -202,6 +214,7 @@ export class Table {
     closeAt21(hand);
     seat.idle = 0;
     seat.missed = false;
+    seat.seen = now;
     if (hand.done) this.advance(bank, now);
     else this.s.deadline = now + this.turnMs;
   }
@@ -224,12 +237,29 @@ export class Table {
           seat.missed = true;
         }
         this.advance(bank, now);
-      } else this.s.deadline = null;
+      } else if (phase === "dealer") this.dealerStep(bank);
+      else this.s.deadline = null;
     }
+    this.sweepAway(now);
   }
 
+  /** O próximo prazo da rodada ou a hora em que alguém parado na mesa sai, o que vier antes. */
   wake(): number | null {
-    return this.s.deadline;
+    const times = [this.s.deadline, ...this.s.seats.map((seat) => seat && !this.inRound(seat) && seat.seen !== undefined
+      ? seat.seen + CASINO.awayMs : null)].filter((t): t is number => t !== null);
+    return times.length ? Math.min(...times) : null;
+  }
+
+  // Quem passa `awayMs` sentado sem apostar nem jogar sai da cadeira (fora de uma rodada em que tem aposta).
+  private sweepAway(now: number): void {
+    const { s } = this;
+    for (const [i, seat] of s.seats.entries()) {
+      if (!seat || this.inRound(seat)) continue;
+      seat.seen ??= now;
+      if (now - seat.seen < CASINO.awayMs) continue;
+      s.seats[i] = null;
+      if (s.phase === "betting" && this.allBet()) s.deadline = Math.min(s.deadline ?? now, now);
+    }
   }
 
   settledRound(): number | null {
@@ -329,13 +359,25 @@ export class Table {
       s.deadline = now + this.turnMs;
       return;
     }
+    // A vez do dealer anda no relógio: primeiro vira a carta escondida, depois puxa uma por vez.
     s.phase = "dealer";
     s.turn = null;
-    s.deadline = null;
+    s.deadline = now + this.dealerMs;
+    if (!this.dealerMs) while (s.phase === "dealer") this.dealerStep(bank);
+  }
+
+  /**
+   * Um passo do dealer: puxa uma carta enquanto precisa, senão paga. O próximo prazo conta do
+   * anterior (não de `now`), para um tick atrasado alcançar todos os passos de uma vez.
+   */
+  private dealerStep(bank: Bank): void {
+    const { s } = this;
     const live = s.seats.some((seat) => seat?.bet && seat.hands.some((h) =>
       handValue(h.cards).total <= 21 && !isBlackjack(h.cards, h.split)));
-    if (live) while (dealerHits(s.dealer)) s.dealer.push(draw(s.shoe));
-    this.settle(bank);
+    if (live && dealerHits(s.dealer)) {
+      s.dealer.push(draw(s.shoe));
+      s.deadline = s.deadline! + this.dealerMs;
+    } else this.settle(bank);
   }
 
   private settle(bank: Bank): void {

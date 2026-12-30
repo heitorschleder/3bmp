@@ -39,17 +39,17 @@ export function Bank({ room }: { room: RoomClient }) {
     setBusy(false);
   };
   return (
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <div role="status" aria-label="Banca" class="flex items-baseline gap-4 tabular-nums">
-        <span class="text-sm text-muted-foreground">Fichas <b ref={chips} class="font-display text-lg font-semibold text-foreground" /></span>
-        {wallet.debt > 0 && (
-          <span class="text-sm text-muted-foreground">Dívida <b class="font-display text-lg font-semibold text-[#e0796f]">{fmt(wallet.debt)}</b></span>
-        )}
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <div role="status" aria-label="Banca" class="flex items-baseline gap-3 tabular-nums">
         <span class={`font-display text-2xl font-semibold tracking-wide ${wallet.balance < 0 ? "text-[#e0796f]" : "text-[#e3c47d]"}`}>
           Saldo: <span ref={balance} />
         </span>
+        <span class="text-xs text-muted-foreground">Fichas <b ref={chips} class="font-display text-base font-semibold text-foreground" /></span>
+        {wallet.debt > 0 && (
+          <span class="text-xs text-muted-foreground">Dívida <b class="font-display text-base font-semibold text-[#e0796f]">{fmt(wallet.debt)}</b></span>
+        )}
       </div>
-      <div class="flex gap-1.5">
+      <div class="flex gap-1">
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => run("casinoLoan")}>Pedir {fmt(CASINO.loan)}</Button>
         <Button size="sm" variant="ghost" disabled={busy || wallet.debt === 0 || wallet.chips < CASINO.loan} onClick={() => run("casinoRepay")}>Pagar {fmt(CASINO.loan)}</Button>
       </div>

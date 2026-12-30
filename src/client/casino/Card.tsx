@@ -94,7 +94,7 @@ function Face({ card }: { card: CardData }) {
   );
 }
 
-const SIZE = { md: "h-16 w-[46px]", lg: "h-[76px] w-[54px]" } as const;
+const SIZE = { md: "h-[100px] w-[72px]", lg: "h-[118px] w-[84px]" } as const;
 
 /** O brilho holográfico segue o ponteiro: só variáveis CSS, sem refazer a carta. Desligado no toque pelo CSS. */
 function tilt(e: PointerEvent) {
@@ -125,11 +125,11 @@ export function Card({ card, size = "md" }: { card: CardData | null; size?: keyo
       <span class="sr-only">{card ? `${card.r}${card.s}` : "Carta virada"}</span>
       <span aria-hidden class="card-tilt block size-full">
         <span class={`card-inner relative block size-full ${card ? "" : "is-down"}`}>
-          <span class="card-face absolute inset-0 overflow-hidden rounded-[6px] shadow-[0_2px_6px_rgba(0,0,0,.45)]">
+          <span class="card-face absolute inset-0 overflow-hidden rounded-[8px] shadow-[0_3px_8px_rgba(0,0,0,.5)]">
             {card && <Face card={card} />}
             <span class="card-sheen" />
           </span>
-          <span class="card-back absolute inset-0 grid place-items-center overflow-hidden rounded-[6px]">
+          <span class="card-back absolute inset-0 grid place-items-center overflow-hidden rounded-[8px]">
             <img src="/crest.webp" alt="" decoding="async" draggable={false} class="w-[56%] rounded-[4px] shadow-[0_0_0_1.5px_#c8a45a,0_2px_4px_rgba(0,0,0,.5)]" />
           </span>
         </span>

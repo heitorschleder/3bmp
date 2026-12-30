@@ -28,12 +28,13 @@ export class Casino {
   private out: string[] = [];
 
   /**
-   * `shoe` é o sapato viciado e `turnMs` o prazo encurtado dos testes (CASINO_SHOE e CASINO_TURN_MS);
+   * `shoe` é o sapato viciado e `timing` os prazos encurtados dos testes (CASINO_SHOE e CASINO_TURN_MS);
    * `people` são as contas da sala. `transaction` roda cada passo de uma vez só no SQLite
    * (o `transactionSync` do Durable Object): carteiras e mesa gravam juntas ou nada grava.
    */
   constructor(
-    private sql: SqlStorage, shoe: string | undefined, private people: () => Person[], private turnMs?: number,
+    private sql: SqlStorage, shoe: string | undefined, private people: () => Person[],
+    private timing: { turnMs?: number; dealerMs?: number } = {},
     private transaction: <T>(fn: () => T) => T = (fn) => fn(),
   ) {
     this.shoe = () => (shoe ? riggedShoe(shoe) : newShoe());
@@ -64,11 +65,17 @@ export class Casino {
   handle<K extends CasinoOp>(op: K, account: string, args: Requests[K]["in"], now: number): { announce: string[] } {
     const a = args as Record<string, unknown>;
     switch (op) {
-      case "casinoSit": return this.change(now, () => this.table.sit(account, a.seat as number));
+      case "casinoSit": return this.change(now, () => this.table.sit(account, a.seat as number, now));
       case "casinoStand": return this.change(now, () => this.table.stand(account));
       case "casinoBet":
-        return this.change(now, () =>
-          this.table.bet(this.bank, account, a.main as number, a.pairs as number, a.three as number, now));
+        return this.change(now, () => {
+          // All-in: todas as fichas na principal, arredondadas para baixo nos 5 da menor ficha.
+          if (a.allIn === true) {
+            const all = Math.floor(this.wallets.get(account).chips / 5) * 5;
+            return this.table.bet(this.bank, account, all, 0, 0, now, true);
+          }
+          return this.table.bet(this.bank, account, a.main as number, a.pairs as number, a.three as number, now);
+        });
       case "casinoInsurance": return this.change(now, () => this.table.insurance(this.bank, account, a.take === true, now));
       case "casinoAct": return this.change(now, () => this.table.act(this.bank, account, a.action as Action, now));
       case "casinoLoan": return this.titlesChanged(() => this.wallets.loan(account));
@@ -156,14 +163,14 @@ export class Casino {
    */
   private load(): Table {
     const row = this.sql.exec<{ json: string }>(`SELECT json FROM casino_state WHERE id = 1`).toArray()[0];
-    if (!row) return new Table(this.shoe, this.turnMs);
+    if (!row) return new Table(this.shoe, this.timing.turnMs, this.timing.dealerMs);
     try {
-      const table = Table.fromJSON(row.json, this.shoe, this.turnMs);
+      const table = Table.fromJSON(row.json, this.shoe, this.timing.turnMs, this.timing.dealerMs);
       table.view();
       return table;
     } catch (e) {
       console.error("Mesa do Cassino gravada com defeito; começando uma nova", e);
-      return new Table(this.shoe, this.turnMs);
+      return new Table(this.shoe, this.timing.turnMs, this.timing.dealerMs);
     }
   }
 

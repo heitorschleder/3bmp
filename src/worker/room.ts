@@ -45,7 +45,7 @@ export class Room extends DurableObject<Env> {
     this.people = new People(ctx.storage.sql);
     this.accounts = new Accounts(ctx.storage.sql);
     const turnMs = Number(env.CASINO_TURN_MS) || undefined;
-    this.casino = new Casino(ctx.storage.sql, env.CASINO_SHOE, () => this.accounts.all(), turnMs,
+    this.casino = new Casino(ctx.storage.sql, env.CASINO_SHOE, () => this.accounts.all(), { turnMs },
       (fn) => ctx.storage.transactionSync(fn));
   }
 

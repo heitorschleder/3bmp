@@ -5,8 +5,8 @@ export type Rank = "A" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | 
 export interface Card { r: Rank; s: Suit }
 
 export const CASINO = {
-  decks: 6, cut: 0.75, seats: 7, start: 1000, loan: 1000, minBet: 10, maxBet: 500, maxSide: 100,
-  chips: [5, 25, 100, 500], betMs: 15_000, turnMs: 20_000, maxIdle: 2, maxHands: 4,
+  decks: 6, cut: 0.75, seats: 7, start: 1000, loan: 1000, minBet: 10, maxBet: 2000, maxSide: 250,
+  chips: [5, 25, 100, 500, 1000], betMs: 15_000, turnMs: 20_000, dealerMs: 900, awayMs: 5 * 60_000, maxIdle: 2, maxHands: 4,
 } as const;
 
 // Ás vale 1 aqui; o 11 é decidido em handValue. Figuras valem 10.
