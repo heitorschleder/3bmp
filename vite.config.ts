@@ -55,8 +55,9 @@ export default defineConfig(({ mode }) => {
               REALTIME_APP_ID: "local",
               REALTIME_APP_SECRET: "local",
               ...(process.env.USAGE_LIMIT_GB && { USAGE_LIMIT_GB: process.env.USAGE_LIMIT_GB }),
-              // O teste ponta a ponta vicia o sapato do Cassino para saber as cartas.
+              // O teste ponta a ponta vicia o sapato do Cassino para saber as cartas e encurta o prazo da vez.
               ...(process.env.CASINO_SHOE && { CASINO_SHOE: process.env.CASINO_SHOE }),
+              ...(process.env.CASINO_TURN_MS && { CASINO_TURN_MS: process.env.CASINO_TURN_MS }),
             },
           },
         }),

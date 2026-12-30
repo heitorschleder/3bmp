@@ -473,3 +473,19 @@ describe("sequência", () => {
     expect(table.view().seats[0]!.streak).toBe(0);
   });
 });
+
+describe("prazo da vez encurtado (CASINO_TURN_MS dos testes)", () => {
+  it("vale na vez e no seguro, inclusive depois de recarregar", () => {
+    const shoe = () => riggedShoe("10♠,A♥,9♦,7♣");
+    const table = new Table(shoe, 3000);
+    const { bank } = fakeBank();
+    table.sit("ana", 0);
+    table.bet(bank, "ana", 100, 0, 0, 1000);
+    expect(table.view().phase).toBe("insurance");
+    expect(table.wake()).toBe(4000);
+    const loaded = Table.fromJSON(table.toJSON(), shoe, 3000);
+    loaded.insurance(bank, "ana", false, 2000);
+    expect(loaded.view().phase).toBe("playing");
+    expect(loaded.wake()).toBe(5000);
+  });
+});

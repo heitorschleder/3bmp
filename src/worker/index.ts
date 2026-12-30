@@ -30,6 +30,8 @@ export interface Env {
   KLIPY_API_KEY?: string;
   /** Só em desenvolvimento e testes: sapato viciado do Cassino ("A♠,10♥,K♦", na ordem de saída). Nunca é definida no deploy. */
   CASINO_SHOE?: string;
+  /** Só em desenvolvimento e testes: prazo da vez no Cassino, em ms. Nunca é definida no deploy. */
+  CASINO_TURN_MS?: string;
   /** Só em desenvolvimento: aponta para o SFU local. */
   SFU_URL?: string;
 }

@@ -20,6 +20,8 @@ process.env.E2E_FRESH = "1";
 // Ana 10♥, Beto 10♣, dealer 9♣, Ana 10♥ (par perfeito, 20), Beto 6♦ (16), dealer 7♦ virada,
 // Beto pede K♠ e estoura, o dealer compra 2♠ e para em 18. Acabou o sapato: o próximo vem embaralhado.
 process.env.CASINO_SHOE = "10♥,10♣,9♣,10♥,6♦,7♦,K♠,2♠";
+// Prazo da vez encurtado, para o teste de quem não age. Folga de sobra para as jogadas da primeira rodada.
+process.env.CASINO_TURN_MS = "8000";
 const secret = (nick: string) => `senha-de-${nick.toLowerCase()}`;
 // Portas próprias, para o teste rodar mesmo com o `npm run dev` aberto.
 process.env.SFU_PORT = "8791";
@@ -844,7 +846,41 @@ try {
   await closeRanking(ana);
   await bankOf(ana).getByText("Saldo: 1.000").waitFor();
   console.log("  ok  Cassino: nova temporada volta todos a 1.000 e a temporada 1 vai para o histórico");
+  // O poder é conferido no servidor, não só escondendo os botões: Beto pede direto pelo WebSocket.
+  const refusal = (page: Page, op: string, args: object) => page.evaluate(([op, args]) => new Promise<string>((done) => {
+    const ws = (window as any).sockets.at(-1) as WebSocket;
+    const n = 1e9 + Math.random();
+    ws.addEventListener("message", function answer({ data }) {
+      const msg = data === "pong" ? null : JSON.parse(data);
+      if (msg?.n !== n) return;
+      ws.removeEventListener("message", answer);
+      done(msg.t === "err" ? msg.error : "aceito");
+    });
+    ws.send(JSON.stringify({ t: "req", n, op, args }));
+  }), [op, args] as const);
+  const anaId = await ana.evaluate(() => fetch("/api/me").then((r) => r.json()).then((me) => me.account.id as string));
+  for (const [op, args] of [["casinoSeason", {}], ["casinoForgive", { account: anaId }]] as const) {
+    assert.equal(await refusal(beto, op, args), "Você não tem permissão para isso", op);
+  }
+  console.log("  ok  Cassino: sem o poder, o servidor recusa nova temporada e perdão");
   for (const page of [ana, beto]) await tableOf(page).getByRole("button", { name: "Levantar" }).click();
+
+  // Quem não age: Caio aposta sozinho e deixa o prazo acabar. Na segunda rodada seguida, é levantado.
+  await press(caio, "Sentar na cadeira 3");
+  const caioSeat = seatOf(beto, 3, "Caio");
+  await caioSeat.waitFor();
+  const betAlone = async () => {
+    await tableOf(caio).getByRole("spinbutton", { name: "Aposta principal" }).fill("100");
+    await press(caio, "Apostar");
+    await tableOf(caio).getByRole("button", { name: "Parar", exact: true }).waitFor();
+  };
+  await betAlone();
+  await caioSeat.getByText("Perdeu").waitFor();
+  assert.equal(await caioSeat.count(), 1, "uma vez sem agir ainda não levanta");
+  await betAlone();
+  await caioSeat.waitFor({ state: "detached" });
+  await tableOf(caio).getByRole("button", { name: "Sentar na cadeira 3" }).waitFor();
+  console.log("  ok  Cassino: quem deixa o prazo acabar em duas rodadas seguidas é levantado");
   for (const page of [ana, beto, caio]) {
     await page.getByRole("button", { name: "Fechar a mesa" }).click();
     await tableOf(page).waitFor({ state: "detached" });
@@ -937,6 +973,14 @@ try {
   assert.equal(await caio.getByRole("button", { name: "Compartilhar tela" }).isDisabled(), true, "na prisão não começa a compartilhar");
   assert.equal(await prisoners(beto).first().getAttribute("draggable"), "false", "Beto (sem Mover pessoas) não solta");
   if (shots) await ana.screenshot({ path: `${shots}/16b-prisao.png` });
+  // Na prisão dá para ver a mesa, mas não para sentar.
+  await caio.getByRole("listitem", { name: "Cassino", exact: true }).getByRole("button").click();
+  await tableOf(caio).getByRole("button", { name: "Sentar na cadeira 1" }).click();
+  await caio.getByText("Na prisão não dá para sentar na mesa").waitFor();
+  assert.equal(await tableOf(caio).getByRole("group", { name: "Cadeira 1: Caio" }).count(), 0, "preso não senta");
+  await caio.getByRole("button", { name: "Fechar a mesa" }).click();
+  await tableOf(caio).waitFor({ state: "detached" });
+  console.log("  ok  Prisão: o preso vê a mesa do Cassino, mas não senta");
   // Ana arrasta Caio da Prisão para Geral: ele é solto e pode entrar na voz; a conta de idas fica.
   await prisoners(ana).filter({ hasText: "Caio" }).dragTo(ana.getByRole("button", { name: /^Geral/ }));
   await prisoners(caio).first().waitFor({ state: "detached" });

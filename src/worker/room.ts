@@ -44,7 +44,8 @@ export class Room extends DurableObject<Env> {
     this.chat = new Chat(ctx.storage.sql);
     this.people = new People(ctx.storage.sql);
     this.accounts = new Accounts(ctx.storage.sql);
-    this.casino = new Casino(ctx.storage.sql, env.CASINO_SHOE, () => this.accounts.all());
+    const turnMs = Number(env.CASINO_TURN_MS) || undefined;
+    this.casino = new Casino(ctx.storage.sql, env.CASINO_SHOE, () => this.accounts.all(), turnMs);
   }
 
   /** O aviso do banner acabou (passa para o próximo da fila) ou venceu um prazo da mesa do Cassino. */

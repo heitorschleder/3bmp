@@ -27,8 +27,11 @@ export class Casino {
   /** Anúncios ainda não entregues (um pedido pode falhar depois de o tick já ter pago a rodada). */
   private out: string[] = [];
 
-  /** `shoe` é o sapato viciado dos testes (CASINO_SHOE); `people` são as contas da sala. */
-  constructor(private sql: SqlStorage, shoe: string | undefined, private people: () => Person[]) {
+  /**
+   * `shoe` é o sapato viciado e `turnMs` o prazo encurtado dos testes (CASINO_SHOE e CASINO_TURN_MS);
+   * `people` são as contas da sala.
+   */
+  constructor(private sql: SqlStorage, shoe: string | undefined, private people: () => Person[], private turnMs?: number) {
     this.shoe = () => (shoe ? riggedShoe(shoe) : newShoe());
     this.wallets = new Wallets(sql);
     sql.exec(`CREATE TABLE IF NOT EXISTS casino_state (id INTEGER PRIMARY KEY, json TEXT NOT NULL)`);
@@ -140,7 +143,7 @@ export class Casino {
 
   private load(): Table {
     const row = this.sql.exec<{ json: string }>(`SELECT json FROM casino_state WHERE id = 1`).toArray()[0];
-    return row ? Table.fromJSON(row.json, this.shoe) : new Table(this.shoe);
+    return row ? Table.fromJSON(row.json, this.shoe, this.turnMs) : new Table(this.shoe, this.turnMs);
   }
 
   private forgive(by: string, account: unknown): { announce: string[] } {

@@ -52,17 +52,19 @@ const closeAt21 = (hand: Hand) => {
 export class Table {
   private s: State;
 
-  constructor(private shoe: () => Shoe = newShoe) {
+  /** `turnMs` é o prazo da vez e do seguro; só os testes o encurtam. */
+  constructor(private shoe: () => Shoe = newShoe, private turnMs: number = CASINO.turnMs) {
     this.s = {
       phase: "idle", seats: Array(CASINO.seats).fill(null), dealer: [], turn: null, deadline: null,
       shuffled: false, round: 0, shoe: shoe(), settled: null,
     };
   }
 
-  static fromJSON(json: string, shoe?: () => Shoe): Table {
+  static fromJSON(json: string, shoe?: () => Shoe, turnMs: number = CASINO.turnMs): Table {
     // Sem passar pelo construtor, para não embaralhar um sapato que seria jogado fora.
     const table = Object.create(Table.prototype) as Table;
     table.shoe = shoe ?? newShoe;
+    table.turnMs = turnMs;
     table.s = JSON.parse(json) as State;
     return table;
   }
@@ -199,7 +201,7 @@ export class Table {
     seat.idle = 0;
     seat.missed = false;
     if (hand.done) this.advance(bank, now);
-    else this.s.deadline = now + CASINO.turnMs;
+    else this.s.deadline = now + this.turnMs;
   }
 
   tick(bank: Bank, now: number): void {
@@ -280,7 +282,7 @@ export class Table {
     }
     if (up.r === "A") {
       s.phase = "insurance";
-      s.deadline = now + CASINO.turnMs;
+      s.deadline = now + this.turnMs;
       for (const seat of players) if (seat.leaving) seat.insurance = 0;
       if (this.allInsured()) this.peek(bank, now);
     } else this.peek(bank, now);
@@ -322,7 +324,7 @@ export class Table {
       const hand = seat.hands.findIndex((h) => !h.done);
       if (hand < 0) continue;
       s.turn = { seat: i, hand };
-      s.deadline = now + CASINO.turnMs;
+      s.deadline = now + this.turnMs;
       return;
     }
     s.phase = "dealer";

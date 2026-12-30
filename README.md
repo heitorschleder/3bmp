@@ -101,6 +101,38 @@ Para marcar alguém, escreva `@` e o login (`@heitorschleder`): a lista que abre
 
 O histórico fica no SQLite do Durable Object da sala: as últimas 2000 mensagens de cada canal e até 300 MB de arquivos, que somem depois de 60 dias ou quando o espaço acaba (a mensagem fica, sem o arquivo). Quem escreveu pode editar e apagar a própria mensagem; a editada mostra "(editada)".
 
+## Cassino
+
+Uma mesa de blackjack na própria sala, com o dealer sempre no software e **7 cadeiras**. Abra pelo **Cassino**, embaixo da Prisão: a mesa vira uma aba ao lado de Telas e Chat, e a voz e as telas continuam. Qualquer um assiste; para jogar, sente numa cadeira livre. Quem está na Prisão assiste, mas não senta, e quem é preso sentado termina a mão e é levantado.
+
+A rodada começa quando alguém sentado aposta, e os outros têm 15 s para apostar. Cada mão tem 20 s para jogar; quando o tempo acaba, ela para, e quem deixa acabar em duas rodadas seguidas é levantado.
+
+### Regras e pagamentos
+
+Seis baralhos, reembaralhados quando passam de ~75%. O dealer para em todo 17, inclusive o mole, e com Ás ou 10 à mostra confere o blackjack antes da vez dos jogadores. Blackjack paga 3 para 2, vitória 1 para 1 e empate devolve a aposta. Dá para dobrar em quaisquer duas cartas (inclusive depois de dividir) e dividir pares até 4 mãos; 10, J, Q e K contam como iguais, e Ases divididos recebem uma carta só. O seguro, contra Ás do dealer, custa metade da aposta e paga 2 para 1. Não há desistência (surrender).
+
+A aposta principal vai de 10 a 500, e há duas laterais opcionais de até 100 cada, pagas logo depois da distribuição:
+
+| 21+3 (suas duas cartas e a aberta do dealer) | Paga | Perfect Pairs (suas duas primeiras cartas) | Paga |
+|---|---|---|---|
+| Trinca do mesmo naipe | 100:1 | Par perfeito (mesma carta e naipe) | 25:1 |
+| Sequência do mesmo naipe | 40:1 | Par da mesma cor | 12:1 |
+| Trinca | 30:1 | Par misto | 6:1 |
+| Sequência | 10:1 | | |
+| Mesmo naipe | 5:1 | | |
+
+O Perfect Pairs pede o mesmo símbolo: K com Q não é par. Na sequência, o Ás vale na ponta baixa (A-2-3) ou na alta (Q-K-A).
+
+### Fichas, ranking e temporadas
+
+Não há dinheiro de verdade. Todo mundo começa com **1.000** fichas, e pelo painel **Banca** dá para pedir um empréstimo de 1.000 ou pagar 1.000 da dívida. **Saldo = fichas − dívida**, e pode ficar negativo.
+
+O **Ranking** ordena todas as contas pelo saldo, com o número de empréstimos e o maior prêmio numa mão. Quem está sozinho no topo é o mais rico (👑) e quem está sozinho no fim é o **PASPALHO** (🤡). Quando um desses títulos muda de dono, o banner da sala anuncia, com a trombeta.
+
+Uma **Nova temporada** volta todos a 1.000 fichas, sem dívida e sem empréstimos (com rodada em andamento, vale ao fim dela). O campeão e o PASPALHO que saem ficam guardados na aba **Temporadas** do Ranking. Começar uma temporada e **perdoar a dívida** de alguém (ela vai a zero, as fichas continuam) exigem o poder **Gerenciar cassino**. Ninguém ajusta as fichas de ninguém na mão.
+
+As cartas e o saldo são decididos no servidor: a carta virada do dealer e a ordem do baralho não chegam ao navegador antes da hora.
+
 ## App para Windows
 
 A pasta `desktop/` tem um app em Electron que abre o site publicado numa janela própria. Tudo o que muda no site chega ao app sem versão nova. O que ele acrescenta ao navegador:
@@ -123,7 +155,7 @@ cd .. && npm run test:desktop   # abre o app, cria conta, liga o atalho e abre o
 
 ```
 src/client   interface (Preact + shadcn/ui) e mídia
-src/worker   a sala (Durable Object), contas e chamadas ao SFU
+src/worker   a sala (Durable Object), contas, chamadas ao SFU e a mesa do Cassino (casino/)
 src/shared   protocolo entre os dois
 dev          SFU local de desenvolvimento
 ```
