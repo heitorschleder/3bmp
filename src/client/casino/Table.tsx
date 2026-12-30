@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { CASINO, PAIR_LABEL, THREE_LABEL, handValue, type Card as CardData } from "../../shared/blackjack";
 import type { Phase, PublicHand, PublicSeat, TableView } from "../../shared/protocol";
 import type { RoomClient } from "../room";
@@ -6,6 +6,7 @@ import { Actions, Deadline } from "./Actions";
 import { Bank, attempt, fmt } from "./Bank";
 import { BetBar } from "./BetBar";
 import { Card } from "./Card";
+import { useTableMotion } from "./motion";
 import { Ranking } from "./Ranking";
 
 const PHASES: Record<Phase, string> = {
@@ -35,6 +36,8 @@ export default function Table({ room }: { room: RoomClient }) {
   const table = room.casino.value;
   const me = room.me.value;
   const nick = (id: string) => room.accountOf(id)?.nick ?? "Conta removida";
+  const root = useRef<HTMLElement>(null);
+  useTableMotion(root, table);
   if (!table) {
     return <section aria-label="Mesa de blackjack" class="p-4 text-muted-foreground">Abrindo a mesa…</section>;
   }
@@ -43,7 +46,7 @@ export default function Table({ room }: { room: RoomClient }) {
 
   return (
     // contain: a largura da fileira de cadeiras não pode alargar a página no celular; ela rola dentro da mesa.
-    <section aria-label="Mesa de blackjack" class="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0a0c0b] [contain:inline-size]">
+    <section ref={root} aria-label="Mesa de blackjack" class="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0a0c0b] [contain:inline-size]">
       <header class="flex items-center gap-3 border-b px-4 py-2">
         <h2 class="font-display text-xl tracking-wide">{PHASES[table.phase]}</h2>
         {table.round > 0 && <span class="text-sm tabular-nums text-muted-foreground">Rodada {fmt(table.round)}</span>}
@@ -66,6 +69,13 @@ export default function Table({ room }: { room: RoomClient }) {
           </svg>
         </div>
 
+        {/* O sapato, de onde as cartas saem. */}
+        <div data-shoe aria-hidden class="absolute top-4 right-5 h-[70px] w-[58px] rotate-[8deg] md:right-10">
+          <span class="absolute inset-0 translate-x-[5px] translate-y-[4px] rounded-[7px] bg-[#2a1b12] shadow-[0_6px_14px_rgba(0,0,0,.55)]" />
+          <span class="card-back absolute inset-0 rounded-[6px]" style={{ transform: "none" }} />
+          <span class="absolute inset-x-[-3px] bottom-[-4px] h-[26px] rounded-b-[7px] rounded-t-[3px] border-t-2 border-[#c8a45a]/70 bg-[linear-gradient(#3a2618,#20140c)]" />
+        </div>
+
         <Dealer table={table} />
 
         <ol aria-label="Cadeiras"
@@ -80,6 +90,8 @@ export default function Table({ room }: { room: RoomClient }) {
             </li>
           ))}
         </ol>
+        {/* Camada das partículas e das fichas voando: por cima de tudo, sem pegar cliques. */}
+        <div data-fx aria-hidden class="pointer-events-none absolute inset-0 z-20 overflow-hidden" />
       </div>
 
       <footer class="grid gap-3 border-t bg-card px-4 py-3">
@@ -98,9 +110,9 @@ function Dealer({ table }: { table: TableView }) {
   return (
     <div role="group" aria-label="Dealer" class="flex flex-col items-center gap-1.5 pt-5">
       <p class="font-display text-sm tracking-[0.2em] text-white/50">DEALER</p>
-      <div class="flex min-h-14 items-center">
-        {cards.length ? cards.map((card, i) => <span key={i} class={i ? "-ml-4" : ""}><Card card={card} /></span>)
-          : <span class="h-14 w-10 rounded-[5px] border border-dashed border-white/15" />}
+      <div data-dealer-cards class="flex min-h-[76px] items-center">
+        {cards.length ? cards.map((card, i) => <span key={i} data-card={`d-${i}`} class={i ? "-ml-6" : ""}><Card card={card} size="lg" /></span>)
+          : <span class="h-[76px] w-[54px] rounded-[6px] border border-dashed border-white/15" />}
       </div>
       {points !== null && (
         <span class="rounded-full bg-black/50 px-2.5 font-display text-lg tabular-nums text-white">
@@ -149,9 +161,12 @@ function Seat({ room, table, seat, index, nick, mine }: {
           // `paid` é o que voltou (aposta mais prêmio): o selo mostra só o lucro. `bet` já inclui a dobra.
           const profit = (hand.paid ?? 0) - hand.bet;
           return (
-            <div key={h} class={`flex flex-col items-center gap-0.5 rounded-lg p-1 ${turn ? "bg-[#e3c47d]/15 ring-2 ring-[#e3c47d]" : ""}`}>
+            <div key={h} data-hand={`${index}-${h}`} class={`flex flex-col items-center gap-0.5 rounded-lg p-1 ${turn ? "bg-[#e3c47d]/15 ring-2 ring-[#e3c47d]" : ""}`}>
+              {/* Cada carta cobre a anterior só até o índice do canto, que continua à vista. Mãos longas apertam mais. */}
               <div class="flex">
-                {hand.cards.map((card, c) => <span key={c} class={c ? "-ml-5" : ""}><Card card={card} /></span>)}
+                {hand.cards.map((card, c) => (
+                  <span key={c} data-card={`s${index}-${h}-${c}`} class={c ? (hand.cards.length > 4 ? "-ml-8" : "-ml-7") : ""}><Card card={card} /></span>
+                ))}
               </div>
               <div class="flex items-center gap-1">
                 <span class="rounded-full bg-black/55 px-2 font-display text-base tabular-nums text-white">{total(hand.cards)}</span>
@@ -169,7 +184,7 @@ function Seat({ room, table, seat, index, nick, mine }: {
 
       {seat.bet && (
         <div class="flex flex-wrap justify-center gap-1 text-[11px] tabular-nums">
-          <span class="rounded-full bg-[#1c1c1c] px-2 py-0.5 font-display text-sm text-[#e3c47d] shadow-[0_0_0_2px_rgba(227,196,125,.5)]">
+          <span data-chips={index} class="rounded-full bg-[#1c1c1c] px-2 py-0.5 font-display text-sm text-[#e3c47d] shadow-[0_0_0_2px_rgba(227,196,125,.5)]">
             {fmt(seat.hands.reduce((sum, hand) => sum + hand.bet, 0) || seat.bet.main)}
           </span>
           {seat.bet.pairs > 0 && <span class="rounded-full bg-black/40 px-1.5 py-0.5 text-white/80" title="Perfect Pairs">PP {fmt(seat.bet.pairs)}</span>}
@@ -180,7 +195,7 @@ function Seat({ room, table, seat, index, nick, mine }: {
         <p class="rounded-md bg-[#e3c47d]/15 px-1.5 py-0.5 text-[11px] leading-snug text-[#f1dca8]">
           {side.pairs && <span class="block">Perfect Pairs: {PAIR_LABEL[side.pairs]}</span>}
           {side.three && <span class="block">21+3: {THREE_LABEL[side.three]}</span>}
-          <b class="font-display text-sm">{sideNet >= 0 ? "+" : ""}{fmt(sideNet)}</b>
+          {sideNet !== 0 && <b class="font-display text-sm">{sideNet > 0 ? "+" : ""}{fmt(sideNet)}</b>}
         </p>
       )}
       {!!seat.insurance && <span class="text-[11px] text-white/70">Seguro {fmt(seat.insurance)}</span>}
@@ -188,7 +203,11 @@ function Seat({ room, table, seat, index, nick, mine }: {
       <p class={`max-w-full truncate rounded-full px-2.5 py-0.5 text-sm font-medium ${mine ? "bg-[#e3c47d] text-[#1a1408]" : "bg-black/50 text-white"}`}>
         {nick}
       </p>
-      {seat.streak >= 2 && <span class="text-xs text-[#f1dca8]">{seat.streak} seguidas 🔥</span>}
+      {seat.streak >= 2 && (
+        <span data-streak={index} class="rounded-full bg-[linear-gradient(90deg,#8c2a22,#c2541c)] px-2 py-0.5 font-display text-sm tracking-wide text-[#fff1d6] shadow-[0_0_12px_rgba(194,84,28,.55)]">
+          {seat.streak} seguidas 🔥
+        </span>
+      )}
       {mine && (
         <button type="button" class="text-xs text-white/50 underline-offset-2 hover:text-white hover:underline"
           onClick={() => {

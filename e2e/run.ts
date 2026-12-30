@@ -48,6 +48,7 @@ async function open(nick: string, url = base): Promise<Page> {
     w.pcs = [];
     w.meterEvery = 2000;
     w.chimes = [];
+    w.casinoSounds = [];
     // O microfone falso é um tom contínuo, que a supressão com IA apaga como ruído: os testes de voz usam a do navegador.
     if (!localStorage.getItem("noiseMode")) localStorage.setItem("noiseMode", "browser");
     // Microfone da voz: um tom contínuo, para "falar" sempre que não estiver mutado.
@@ -681,10 +682,31 @@ try {
   const seatOf = (page: Page, n: number, nick: string) => tableOf(page).getByRole("group", { name: `Cadeira ${n}: ${nick}` });
   const bankOf = (page: Page) => tableOf(page).getByRole("status", { name: "Banca" });
   const press = (page: Page, name: string) => tableOf(page).getByRole("button", { name, exact: true }).click();
+  // Caio pediu menos movimento ao sistema: as animações viram fades curtos.
+  await caio.emulateMedia({ reducedMotion: "reduce" });
   for (const page of [ana, beto, caio]) {
     await page.getByRole("listitem", { name: "Cassino", exact: true }).getByRole("button").click();
     await tableOf(page).waitFor();
   }
+  // Na página de Caio, mede quanto cada mudança da mesa leva até as cartas pararem (opacidade 1, sem will-change).
+  await caio.evaluate(() => {
+    const w = window as any;
+    w.settleTimes = [];
+    const region = document.querySelector('[aria-label="Mesa de blackjack"]')!;
+    let since = 0;
+    const moving = () => [...region.querySelectorAll<HTMLElement>("[data-card], [data-card] .card-inner")]
+      .some((el) => el.style.willChange || getComputedStyle(el).opacity !== "1");
+    const check = () => {
+      if (moving()) return requestAnimationFrame(check);
+      w.settleTimes.push(Math.round(performance.now() - since));
+      since = 0;
+    };
+    new MutationObserver(() => {
+      if (since) return;
+      since = performance.now();
+      requestAnimationFrame(check);
+    }).observe(region, { childList: true, subtree: true, characterData: true, attributes: true });
+  });
   await press(ana, "Sentar na cadeira 1");
   await seatOf(beto, 1, "Ana").waitFor();
   assert.equal(await tableOf(ana).getByRole("button", { name: "Sentar na cadeira 2" }).count(), 0, "quem já sentou não senta de novo");
@@ -695,7 +717,20 @@ try {
   if (shots) await ana.screenshot({ path: `${shots}/cassino-16-aposta.png` });
   await press(ana, "Apostar");
   await tableOf(beto).getByRole("spinbutton", { name: "Aposta principal" }).fill("50");
+  // Tarefas longas na página de Ana durante a distribuição: a animação não pode travar o jogo de quem transmite.
+  await ana.evaluate(() => {
+    const w = window as any;
+    w.longtasks = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.longtasks.push(Math.round(e.duration));
+    }).observe({ type: "longtask" });
+  });
   await press(beto, "Apostar");
+  if (shots) {
+    await seatOf(ana, 2, "Beto").getByText("10♣", { exact: true }).waitFor();
+    await ana.waitForTimeout(450);
+    await ana.screenshot({ path: `${shots}/cassino-16b-distribuindo.png` });
+  }
   // As duas cartas de cada um aparecem para todos, inclusive para quem só assiste.
   for (const page of [ana, beto, caio]) {
     await seatOf(page, 1, "Ana").getByText("10♥", { exact: true }).nth(1).waitFor();
@@ -703,6 +738,10 @@ try {
   }
   await seatOf(ana, 1, "Ana").getByText("Perfect Pairs: Par perfeito").waitFor();
   await seatOf(ana, 1, "Ana").getByText("+250").waitFor();
+  // A distribuição inteira (seis cartas em arco) já terminou.
+  await ana.waitForTimeout(1500);
+  const longtasks = await ana.evaluate(() => (window as any).longtasks as number[]);
+  assert.ok(longtasks.every((ms) => ms <= 50), `tarefas longas durante a distribuição: ${longtasks.join(", ")} ms`);
   await tableOf(ana).getByRole("button", { name: "Pedir", exact: true }).waitFor();
   assert.equal(await tableOf(caio).getByRole("button", { name: "Pedir", exact: true }).count(), 0, "Caio não joga");
   assert.equal(await tableOf(beto).getByRole("button", { name: "Pedir", exact: true }).count(), 0, "não é a vez de Beto");
@@ -716,6 +755,11 @@ try {
   await bankOf(beto).getByText("Saldo: 950").waitFor();
   assert.equal(await tableOf(caio).getByRole("button", { name: "Parar", exact: true }).count(), 0, "Caio não joga");
   await tableOf(caio).getByText("Baralho novo embaralhado").waitFor();
+  const slowest = await until("com menos movimento, as cartas de Caio chegam ao fim em menos de 1 s a cada mudança (ms)",
+    () => caio.evaluate(() => Math.max(-1, ...(window as any).settleTimes as number[])), (ms) => ms >= 0);
+  assert.ok(slowest < 1000, `cartas paradas só depois de ${slowest} ms`);
+  await until("Ana ouve as cartas, as fichas e o estouro de Beto", () => ana.evaluate(() => (window as any).casinoSounds as string[]),
+    (s) => ["card", "chip", "bust"].every((k) => s.includes(k)));
   if (shots) await caio.screenshot({ path: `${shots}/cassino-18-pagamento.png` });
   await ana.setViewportSize({ width: 390, height: 800 });
   const seats = tableOf(ana).getByRole("list", { name: "Cadeiras" });

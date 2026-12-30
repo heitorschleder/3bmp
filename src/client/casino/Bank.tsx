@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CASINO } from "../../shared/blackjack";
 import type { RoomClient } from "../room";
+import { useRolling } from "./motion";
 
 /** Números como no Brasil (1.350), com o sinal de menos de verdade (−3.000). */
 export const fmt = (n: number) => n.toLocaleString("pt-BR").replace("-", "−");
@@ -29,6 +30,9 @@ export function walletOf(room: RoomClient) {
 export function Bank({ room }: { room: RoomClient }) {
   const wallet = walletOf(room);
   const [busy, setBusy] = useState(false);
+  // Fichas e saldo rolam como contador quando mudam.
+  const chips = useRolling<HTMLElement>(wallet.chips, fmt);
+  const balance = useRolling<HTMLSpanElement>(wallet.balance, fmt);
   const run = async (op: "casinoLoan" | "casinoRepay") => {
     setBusy(true);
     await attempt(() => room.request(op, {}));
@@ -37,12 +41,12 @@ export function Bank({ room }: { room: RoomClient }) {
   return (
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
       <div role="status" aria-label="Banca" class="flex items-baseline gap-4 tabular-nums">
-        <span class="text-sm text-muted-foreground">Fichas <b class="font-display text-lg font-semibold text-foreground">{fmt(wallet.chips)}</b></span>
+        <span class="text-sm text-muted-foreground">Fichas <b ref={chips} class="font-display text-lg font-semibold text-foreground" /></span>
         {wallet.debt > 0 && (
           <span class="text-sm text-muted-foreground">Dívida <b class="font-display text-lg font-semibold text-[#e0796f]">{fmt(wallet.debt)}</b></span>
         )}
         <span class={`font-display text-2xl font-semibold tracking-wide ${wallet.balance < 0 ? "text-[#e0796f]" : "text-[#e3c47d]"}`}>
-          Saldo: {fmt(wallet.balance)}
+          Saldo: <span ref={balance} />
         </span>
       </div>
       <div class="flex gap-1.5">
