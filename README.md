@@ -123,13 +123,15 @@ A aposta principal vai de 10 a 2.000, em múltiplos de 5 (as fichas são de 5, 2
 
 O Perfect Pairs pede o mesmo símbolo: K com Q não é par. Na sequência, o Ás vale na ponta baixa (A-2-3) ou na alta (Q-K-A).
 
+Para apostar, arraste as fichas da barra até os campos acima das suas cartas: o do meio é a aposta principal, o da esquerda o Perfect Pairs e o da direita o 21+3. Clicar numa ficha também funciona: ela vai para o campo escolhido. O botão direito num campo tira a última ficha posta. As fichas da barra são as da sua banca, trocadas como no caixa (quem tem 1.000 recebe 500, 4×100, 3×25 e 5×5), e cada ficha apostada sai da pilha. Na mesa, cada aposta aparece como uma pilha com a cor de cada ficha: 5 vermelha, 25 verde, 100 preta, 500 roxa e 1.000 laranja.
+
 ### Fichas, ranking e temporadas
 
-Não há dinheiro de verdade. Todo mundo começa com **1.000** fichas, e no alto da mesa, ao lado do saldo, dá para pedir um empréstimo de 1.000 ou pagar 1.000 da dívida. **Saldo = fichas − dívida**, e pode ficar negativo.
+Não há dinheiro de verdade. Todo mundo começa com **1.000** fichas, e no alto da mesa, ao lado do saldo, dá para pedir um empréstimo de 1.000 (um por dia, no horário de Brasília), pagar 1.000 da dívida ou quitar a dívida toda de uma vez. **Saldo = fichas − dívida**, e pode ficar negativo.
 
 O **Ranking** ordena todas as contas pelo saldo, com o número de empréstimos e o maior prêmio numa mão. Quem está sozinho no topo é o mais rico (👑) e quem está sozinho no fim é o **PASPALHO** (🤡). Num empate, o título fica com quem já o tinha (sem dono antes, continua sem dono); com todos no mesmo saldo, ninguém tem título. Quando um desses títulos muda de dono, o banner da sala anuncia, com a trombeta.
 
-Uma **Nova temporada** volta todos a 1.000 fichas, sem dívida e sem empréstimos (com rodada em andamento, vale ao fim dela). O campeão e o PASPALHO que saem ficam guardados na aba **Temporadas** do Ranking. Começar uma temporada e **perdoar a dívida** de alguém (ela vai a zero, as fichas continuam) exigem o poder **Gerenciar cassino**. Ninguém ajusta as fichas de ninguém na mão.
+Uma **Nova temporada** volta todos a 1.000 fichas, sem dívida e sem empréstimos (com rodada em andamento, vale ao fim dela). Os 3 primeiros e os 3 últimos da temporada que sai ficam guardados na aba **Temporadas** do Ranking. Começar uma temporada e **perdoar a dívida** de alguém (ela vai a zero, as fichas continuam) exigem o poder **Gerenciar cassino**. Ninguém ajusta as fichas de ninguém na mão.
 
 As cartas e o saldo são decididos no servidor: a carta virada do dealer e a ordem do baralho não chegam ao navegador antes da hora.
 

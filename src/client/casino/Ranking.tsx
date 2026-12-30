@@ -99,8 +99,14 @@ export function Ranking({ room }: { room: RoomClient }) {
                     <span class="font-display text-lg tracking-wide">Temporada {entry.season}</span>
                     <span class="text-xs text-muted-foreground">terminou em {day(entry.ended)}</span>
                   </p>
-                  <p class="text-sm">👑 {entry.champion ? `${entry.champion.nick} (${fmt(entry.champion.balance)})` : "Sem campeão"}</p>
-                  <p class="text-sm">🤡 {entry.paspalho ? `${entry.paspalho.nick} (${fmt(entry.paspalho.balance)})` : "Sem PASPALHO"}</p>
+                  {entry.top.length === 0 ? (
+                    <p class="text-sm text-muted-foreground">Todo mundo terminou empatado.</p>
+                  ) : (
+                    <div class="mt-1 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                      <Podium title="Os 3 primeiros" people={entry.top} marks={["👑", "🥈", "🥉"]} />
+                      {entry.bottom.length > 0 && <Podium title="Os 3 últimos" people={entry.bottom} marks={["🤡", "", ""]} />}
+                    </div>
+                  )}
                 </li>
               ))}
             </ol>
@@ -113,6 +119,24 @@ export function Ranking({ room }: { room: RoomClient }) {
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Uma lista curta da temporada: posição (ou marca), apelido e saldo final. */
+function Podium({ title, people, marks }: { title: string; people: HallEntry["top"]; marks: string[] }) {
+  return (
+    <div>
+      <p class="text-xs text-muted-foreground">{title}</p>
+      <ol aria-label={title} class="grid gap-0.5">
+        {people.map((p, i) => (
+          <li key={p.account} class="flex items-baseline gap-2 text-sm">
+            <span class="w-5 text-center">{marks[i]}</span>
+            <span class="min-w-0 flex-1 truncate">{p.nick}</span>
+            <span class={`font-display tabular-nums ${p.balance < 0 ? "text-[#e0796f]" : ""}`}>{fmt(p.balance)}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

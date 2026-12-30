@@ -6,6 +6,7 @@ import { Actions, Deadline } from "./Actions";
 import { Bank, attempt, fmt } from "./Bank";
 import { BetBar } from "./BetBar";
 import { Card } from "./Card";
+import { ChipStack, SPOT_LABEL, type Spot, dragging, pending, sum, takeChip, target } from "./chips";
 import { useTableMotion } from "./motion";
 import { Ranking } from "./Ranking";
 
@@ -44,6 +45,7 @@ export default function Table({ room }: { room: RoomClient }) {
   }
   const mine = table.seats.findIndex((seat) => seat?.account === me);
   const seated = mine >= 0;
+  const betting = seated && betOpen(table, table.seats[mine]!);
 
   return (
     // contain: a largura da fileira de cadeiras não pode alargar a página no celular; ela rola dentro da mesa.
@@ -81,7 +83,7 @@ export default function Table({ room }: { room: RoomClient }) {
               <li key={i} class="w-36 shrink-0 snap-center md:w-auto md:max-w-44 md:min-w-0 md:flex-1 md:shrink" style={{ "--lift": lift(i) }}>
                 <div class="md:translate-y-[var(--lift)]">
                   {seat
-                    ? <Seat room={room} table={table} seat={seat} index={i} nick={nick(seat.account)} mine={i === mine} />
+                    ? <Seat room={room} table={table} seat={seat} index={i} nick={nick(seat.account)} mine={i === mine} betting={i === mine && betting} />
                     : <Empty room={room} index={i} canSit={!seated} />}
                 </div>
               </li>
@@ -156,8 +158,51 @@ function Empty({ room, index, canSit }: { room: RoomClient; index: number; canSi
   );
 }
 
-function Seat({ room, table, seat, index, nick, mine }: {
-  room: RoomClient; table: TableView; seat: PublicSeat; index: number; nick: string; mine: boolean;
+/** Quem está sentado pode montar a aposta: mesa parada, ou apostas abertas e ainda sem a sua. */
+function betOpen(table: TableView, seat: PublicSeat) {
+  return table.phase === "idle" || table.phase === "settled" || (table.phase === "betting" && !seat.bet);
+}
+
+const SHORT: Record<Spot, string> = { main: "Aposta", pairs: "PP", three: "21+3" };
+
+/**
+ * Um campo de aposta acima das cartas. Com a aposta aberta é onde as fichas caem (arrastando ou
+ * clicando, que também escolhe o campo); a aposta montada substitui a da rodada anterior.
+ */
+function BetSpot({ spot, index, betting, placed }: { spot: Spot; index: number; betting: boolean; placed: number }) {
+  const mine = pending.value[spot];
+  const building = betting && sum(pending.value.main) + sum(pending.value.pairs) + sum(pending.value.three) > 0;
+  const amount = building ? sum(mine) : placed;
+  const main = spot === "main";
+  const size = main ? 38 : 28;
+  const chips = amount > 0 && (
+    <ChipStack chips={building ? mine : undefined} amount={building ? undefined : amount} size={size} label={main ? fmt(amount) : `${SHORT[spot]} ${fmt(amount)}`} />
+  );
+  if (!betting) {
+    if (!chips) return null;
+    return <span data-chips={main ? index : undefined} title={SPOT_LABEL[spot]}>{chips}</span>;
+  }
+  const chosen = target.value === spot;
+  const over = dragging.value === spot;
+  return (
+    <span data-drop={spot} data-seat-spot data-chips={main ? index : undefined} title={`${SPOT_LABEL[spot]}: solte as fichas aqui. Botão direito tira a última.`}
+      onClick={() => (target.value = spot)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        takeChip(spot);
+      }}
+      class={`grid cursor-pointer place-items-center rounded-full transition-[background-color,box-shadow,transform] ${over ? "scale-110 bg-[#e3c47d]/25 shadow-[0_0_0_3px_#e3c47d]" : dragging.value ? "shadow-[0_0_0_2px_rgba(227,196,125,.55)]" : ""}`}>
+      {chips || (
+        <span class={`grid place-items-center rounded-full border-2 border-dashed font-display leading-none ${main ? "size-[46px] text-xs" : "size-9 text-[10px]"} ${chosen ? "border-[#e3c47d] text-[#e3c47d]" : "border-white/35 text-white/55"}`}>
+          {SHORT[spot]}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function Seat({ room, table, seat, index, nick, mine, betting }: {
+  room: RoomClient; table: TableView; seat: PublicSeat; index: number; nick: string; mine: boolean; betting: boolean;
 }) {
   const playing = table.turn?.seat === index;
   const side = seat.side;
@@ -165,15 +210,13 @@ function Seat({ room, table, seat, index, nick, mine }: {
   const sideNet = side && seat.bet ? side.paid - seat.bet.pairs - seat.bet.three : 0;
   return (
     <div role="group" aria-label={`Cadeira ${index + 1}: ${nick}`} class="flex flex-col items-center gap-1.5 text-center">
-      {/* As fichas apostadas ficam acima das cartas, como na mesa de verdade. */}
-      {seat.bet && (
-        <div class="flex flex-wrap items-center justify-center gap-1 tabular-nums">
-          <span data-chips={index} title="Aposta principal"
-            class="grid min-w-11 place-items-center rounded-full border-[3px] border-dashed border-[#e3c47d]/70 bg-[#1c1c1c] px-2 py-1 font-display text-base leading-none text-[#e3c47d] shadow-[0_2px_0_#000,0_0_0_2px_#1c1c1c]">
-            {fmt(seat.hands.reduce((sum, hand) => sum + hand.bet, 0) || seat.bet.main)}
-          </span>
-          {seat.bet.pairs > 0 && <span class="rounded-full bg-black/50 px-1.5 py-0.5 text-[11px] text-white/85" title="Perfect Pairs">PP {fmt(seat.bet.pairs)}</span>}
-          {seat.bet.three > 0 && <span class="rounded-full bg-black/50 px-1.5 py-0.5 text-[11px] text-white/85" title="21+3">21+3 {fmt(seat.bet.three)}</span>}
+      {/* As fichas ficam acima das cartas, como na mesa de verdade: a principal no meio e as laterais dos lados. */}
+      {(seat.bet || betting) && (
+        <div class="flex items-end justify-center gap-1.5">
+          <BetSpot spot="pairs" index={index} betting={betting} placed={seat.bet?.pairs ?? 0} />
+          <BetSpot spot="main" index={index} betting={betting}
+            placed={seat.bet ? seat.hands.reduce((n, hand) => n + hand.bet, 0) || seat.bet.main : 0} />
+          <BetSpot spot="three" index={index} betting={betting} placed={seat.bet?.three ?? 0} />
         </div>
       )}
 
@@ -206,10 +249,10 @@ function Seat({ room, table, seat, index, nick, mine }: {
       </div>
 
       {side && (side.pairs || side.three) && (
-        <p data-side={index} class="rounded-md bg-[#e3c47d]/15 px-1.5 py-0.5 text-[11px] leading-snug text-[#f1dca8]">
+        <p data-side={index} class="rounded-lg border border-[#e3c47d]/60 bg-[#1a1408]/85 px-2 py-1 text-xs font-medium leading-snug text-[#f1dca8] shadow-[0_0_14px_rgba(227,196,125,.3)]">
           {side.pairs && <span class="block">Perfect Pairs: {PAIR_LABEL[side.pairs]}</span>}
           {side.three && <span class="block">21+3: {THREE_LABEL[side.three]}</span>}
-          {sideNet !== 0 && <b class="font-display text-sm">{sideNet > 0 ? "+" : ""}{fmt(sideNet)}</b>}
+          {sideNet !== 0 && <b class={`font-display text-base ${sideNet > 0 ? "text-[#7fe0a5]" : "text-[#e0796f]"}`}>{sideNet > 0 ? "+" : ""}{fmt(sideNet)}</b>}
         </p>
       )}
       {!!seat.insurance && <span class="text-[11px] text-white/70">Seguro {fmt(seat.insurance)}</span>}
@@ -239,8 +282,7 @@ function Seat({ room, table, seat, index, nick, mine }: {
 /** A parte de baixo muda com o momento: apostar, jogar a vez, ou só o que está acontecendo. */
 function Dock({ room, table, mine, nick }: { room: RoomClient; table: TableView; mine: number; nick(id: string): string }) {
   const seat = mine >= 0 ? table.seats[mine]! : null;
-  const open = table.phase === "idle" || table.phase === "settled" || (table.phase === "betting" && !seat?.bet);
-  if (seat && open) return <BetBar room={room} />;
+  if (seat && betOpen(table, seat)) return <BetBar room={room} />;
   const myTurn = seat && ((table.phase === "insurance" && seat.bet && seat.insurance === null) || (table.phase === "playing" && table.turn?.seat === mine));
   if (myTurn) return <Actions room={room} table={table} mine={mine} />;
   const turn = table.turn && table.seats[table.turn.seat];

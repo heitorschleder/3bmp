@@ -78,8 +78,8 @@ export class Casino {
         });
       case "casinoInsurance": return this.change(now, () => this.table.insurance(this.bank, account, a.take === true, now));
       case "casinoAct": return this.change(now, () => this.table.act(this.bank, account, a.action as Action, now));
-      case "casinoLoan": return this.titlesChanged(() => this.wallets.loan(account));
-      case "casinoRepay": return this.titlesChanged(() => this.wallets.repay(account));
+      case "casinoLoan": return this.titlesChanged(() => this.wallets.loan(account, now));
+      case "casinoRepay": return this.titlesChanged(() => this.wallets.repay(account, a.all === true));
       case "casinoForgive": return this.titlesChanged(() => this.forgive(account, a.account));
     }
     throw new Error("Operação desconhecida");

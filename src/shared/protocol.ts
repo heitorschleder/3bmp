@@ -229,7 +229,7 @@ export interface Requests {
   casinoAct: { in: { action: Action }; out: {} };
   /** Pede 1.000 fichas emprestadas, ou paga 1.000 da dívida. */
   casinoLoan: { in: {}; out: {} };
-  casinoRepay: { in: {}; out: {} };
+  casinoRepay: { in: { all?: boolean }; out: {} };
   /** Zera a dívida de alguém. Poder Gerenciar cassino. */
   casinoForgive: { in: { account: string }; out: {} };
   /** Nova temporada: na hora, ou ao fim da rodada em andamento. Poder Gerenciar cassino. */
@@ -251,6 +251,8 @@ export interface Wallet {
   debt: number;
   loans: number;
   best: number;
+  /** Instante (ms) do último empréstimo, 0 se nunca pegou: um por dia. */
+  lastLoan: number;
 }
 
 /** `balance` é fichas menos dívida. `richest` e `paspalho` são ids de conta. */
@@ -267,6 +269,10 @@ export interface HallEntry {
   ended: number;
   champion: { account: string; nick: string; balance: number } | null;
   paspalho: { account: string; nick: string; balance: number } | null;
+  /** Os 3 primeiros, do mais rico para baixo. */
+  top: { account: string; nick: string; balance: number }[];
+  /** Os 3 últimos, do mais pobre para cima, sem repetir quem está em `top`. */
+  bottom: { account: string; nick: string; balance: number }[];
 }
 
 /** Fases da mesa do Cassino. */

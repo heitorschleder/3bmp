@@ -23,8 +23,11 @@ export async function attempt(what: () => Promise<unknown>) {
 export function walletOf(room: RoomClient) {
   const me = room.me.value;
   const row = room.ranking.value?.rows.find((r) => r.account === me);
-  return row ?? { account: me, chips: CASINO.start, debt: 0, loans: 0, best: 0, balance: CASINO.start };
+  return row ?? { account: me, chips: CASINO.start, debt: 0, loans: 0, best: 0, lastLoan: 0, balance: CASINO.start };
 }
+
+/** O mesmo dia do servidor: horário de Brasília (UTC−3). */
+const day = (ms: number) => Math.floor((ms - 3 * 3_600_000) / 86_400_000);
 
 /** Banca: fichas, dívida e saldo, com empréstimo e pagamento de 1.000 em 1.000. */
 export function Bank({ room }: { room: RoomClient }) {
@@ -33,11 +36,13 @@ export function Bank({ room }: { room: RoomClient }) {
   // Fichas e saldo rolam como contador quando mudam.
   const chips = useRolling<HTMLElement>(wallet.chips, fmt);
   const balance = useRolling<HTMLSpanElement>(wallet.balance, fmt);
-  const run = async (op: "casinoLoan" | "casinoRepay") => {
+  const run = async (what: () => Promise<unknown>) => {
     setBusy(true);
-    await attempt(() => room.request(op, {}));
+    await attempt(what);
     setBusy(false);
   };
+  // Um empréstimo por dia.
+  const loanedToday = wallet.lastLoan > 0 && day(wallet.lastLoan) === day(Date.now());
   return (
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <div role="status" aria-label="Banca" class="flex items-baseline gap-3 tabular-nums">
@@ -50,8 +55,24 @@ export function Bank({ room }: { room: RoomClient }) {
         )}
       </div>
       <div class="flex gap-1">
-        <Button size="sm" variant="secondary" disabled={busy} onClick={() => run("casinoLoan")}>Pedir {fmt(CASINO.loan)}</Button>
-        <Button size="sm" variant="ghost" disabled={busy || wallet.debt === 0 || wallet.chips < CASINO.loan} onClick={() => run("casinoRepay")}>Pagar {fmt(CASINO.loan)}</Button>
+        <Button size="sm" variant="secondary" disabled={busy || loanedToday}
+          title={loanedToday ? "Só um empréstimo por dia. Amanhã tem mais." : "Um empréstimo por dia"}
+          onClick={() => run(() => room.request("casinoLoan", {}))}>
+          {loanedToday ? "Empréstimo amanhã" : `Pedir ${fmt(CASINO.loan)}`}
+        </Button>
+        {wallet.debt > 0 && (
+          <>
+            <Button size="sm" variant="ghost" disabled={busy || wallet.chips < Math.min(wallet.debt, CASINO.loan)}
+              onClick={() => run(() => room.request("casinoRepay", {}))}>Pagar {fmt(Math.min(wallet.debt, CASINO.loan))}</Button>
+            {wallet.debt > CASINO.loan && (
+              <Button size="sm" variant="ghost" disabled={busy || wallet.chips < wallet.debt}
+                title={wallet.chips < wallet.debt ? `Faltam ${fmt(wallet.debt - wallet.chips)} fichas` : undefined}
+                onClick={() => {
+                  if (confirm(`Quitar a dívida toda (${fmt(wallet.debt)})?`)) void run(() => room.request("casinoRepay", { all: true }));
+                }}>Quitar tudo ({fmt(wallet.debt)})</Button>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

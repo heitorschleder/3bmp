@@ -687,6 +687,17 @@ try {
   const seatOf = (page: Page, n: number, nick: string) => tableOf(page).getByRole("group", { name: `Cadeira ${n}: ${nick}` });
   const bankOf = (page: Page) => tableOf(page).getByRole("status", { name: "Banca" });
   const press = (page: Page, name: string) => tableOf(page).getByRole("button", { name, exact: true }).click();
+  // Arrasta uma ficha da barra até um campo de aposta da própria cadeira, na mesa.
+  const dragChip = async (page: Page, chip: string, spot: string) => {
+    const from = (await tableOf(page).getByRole("button", { name: chip, exact: true }).boundingBox())!;
+    const to = (await tableOf(page).locator(`[data-drop="${spot}"][data-seat-spot]`).boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await tableOf(page).getByRole("button", { name: SPOT_NAMES[spot]!, exact: true }).getByText(spot === "main" ? "100" : "10", { exact: true }).waitFor();
+  };
+  const SPOT_NAMES: Record<string, string> = { main: "Aposta principal", pairs: "Perfect Pairs", three: "21+3" };
   // Caio pediu menos movimento ao sistema: as animações viram fades curtos.
   await caio.emulateMedia({ reducedMotion: "reduce" });
   for (const page of [ana, beto, caio]) {
@@ -717,11 +728,16 @@ try {
   assert.equal(await tableOf(ana).getByRole("button", { name: "Sentar na cadeira 2" }).count(), 0, "quem já sentou não senta de novo");
   await press(beto, "Sentar na cadeira 2");
   await seatOf(ana, 2, "Beto").waitFor();
-  await press(ana, "Ficha de 100");
-  await tableOf(ana).getByRole("spinbutton", { name: "Perfect Pairs" }).fill("10");
+  // Ana arrasta uma ficha de 100 até o campo principal acima das cartas e clica duas de 5 no Perfect Pairs.
+  await dragChip(ana, "Ficha de 100", "main");
+  await press(ana, "Perfect Pairs");
+  await press(ana, "Ficha de 5");
+  await press(ana, "Ficha de 5");
+  await tableOf(ana).getByRole("button", { name: "Perfect Pairs", exact: true }).getByText("10", { exact: true }).waitFor();
   if (shots) await ana.screenshot({ path: `${shots}/cassino-16-aposta.png` });
   await press(ana, "Apostar");
-  await tableOf(beto).getByRole("spinbutton", { name: "Aposta principal" }).fill("50");
+  await press(beto, "Ficha de 25");
+await press(beto, "Ficha de 25");
   // Tarefas longas na página de Ana durante a distribuição: a animação não pode travar o jogo de quem transmite.
   await ana.evaluate(() => {
     const w = window as any;
@@ -844,7 +860,9 @@ try {
   await anaRow.getByText("1.000", { exact: true }).waitFor();
   await ranking.getByRole("tab", { name: "Temporadas" }).click();
   const season1 = ranking.getByRole("list", { name: "Temporadas" }).getByRole("listitem").filter({ hasText: "Temporada 1" });
-  await season1.getByText("Beto (1.950)").waitFor();
+  const podium = season1.getByRole("list", { name: "Os 3 primeiros" }).getByRole("listitem");
+await podium.first().filter({ hasText: "Beto" }).getByText("1.950").waitFor();
+assert.equal(await podium.count(), 3, "os 3 primeiros da temporada");
   if (shots) await ana.screenshot({ path: `${shots}/cassino-21-temporadas.png` });
   await closeRanking(ana);
   await bankOf(ana).getByText("Saldo: 1.000").waitFor();
@@ -876,7 +894,7 @@ try {
   const caioSeat = seatOf(beto, 3, "Caio");
   await caioSeat.waitFor();
   const betAlone = async () => {
-    await tableOf(caio).getByRole("spinbutton", { name: "Aposta principal" }).fill("100");
+    await press(caio, "Ficha de 100");
     await press(caio, "Apostar");
     await tableOf(caio).getByRole("button", { name: "Parar", exact: true }).waitFor();
   };

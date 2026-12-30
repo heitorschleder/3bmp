@@ -6,18 +6,28 @@ type Kind = "richest" | "paspalho";
 type Titles = Record<Kind, string | null>;
 
 interface WalletRow extends Record<string, SqlStorageValue> {
-  account: string; chips: number; debt: number; loans: number; best: number;
+  account: string; chips: number; debt: number; loans: number; best: number; lastLoan: number;
 }
 
 interface HallRow extends Record<string, SqlStorageValue> {
   season: number; ended: number;
   champion: string | null; champion_nick: string | null; champion_balance: number | null;
   paspalho: string | null; paspalho_nick: string | null; paspalho_balance: number | null;
+  top: string | null; bottom: string | null;
 }
 
-const COLUMNS = "account, chips, debt, loans, best";
+const COLUMNS = "account, chips, debt, loans, best, last_loan AS lastLoan";
 
-const newWallet = (account: string): Wallet => ({ account, chips: CASINO.start, debt: 0, loans: 0, best: 0 });
+const newWallet = (account: string): Wallet => ({ account, chips: CASINO.start, debt: 0, loans: 0, best: 0, lastLoan: 0 });
+
+/** O dia no horário de Brasília (UTC−3, sem horário de verão desde 2019): o empréstimo é um por dia. */
+export const loanDay = (ms: number) => Math.floor((ms - 3 * 3_600_000) / 86_400_000);
+
+/** Acrescenta a coluna se a tabela foi criada antes dela existir. */
+function addColumn(sql: SqlStorage, table: string, column: string, type: string) {
+  const has = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().some((c) => c.name === column);
+  if (!has) sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+}
 
 function checkAmount(amount: number) {
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Valor inválido");
@@ -43,6 +53,10 @@ export class Wallets {
         paspalho TEXT, paspalho_nick TEXT, paspalho_balance INTEGER);
       CREATE TABLE IF NOT EXISTS casino_meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
     `);
+    addColumn(sql, "casino_wallets", "last_loan", "INTEGER NOT NULL DEFAULT 0");
+    // Os 3 primeiros e os 3 últimos de cada temporada, em JSON.
+    addColumn(sql, "casino_hall", "top", "TEXT");
+    addColumn(sql, "casino_hall", "bottom", "TEXT");
   }
 
   season(): number {
@@ -76,17 +90,22 @@ export class Wallets {
       amount, win ?? 0, this.season(), account);
   }
 
-  loan(account: string): Wallet {
-    this.get(account);
-    this.sql.exec(`UPDATE casino_wallets SET chips = chips + ?, debt = debt + ?, loans = loans + 1 WHERE season = ? AND account = ?`,
-      CASINO.loan, CASINO.loan, this.season(), account);
+  /** Um empréstimo por dia (horário de Brasília). */
+  loan(account: string, now = Date.now()): Wallet {
+    const { lastLoan } = this.get(account);
+    if (lastLoan && loanDay(lastLoan) === loanDay(now)) throw new Error("Só um empréstimo por dia. Amanhã tem mais.");
+    this.sql.exec(`UPDATE casino_wallets SET chips = chips + ?, debt = debt + ?, loans = loans + 1, last_loan = ? WHERE season = ? AND account = ?`,
+      CASINO.loan, CASINO.loan, now, this.season(), account);
     return this.get(account);
   }
 
-  repay(account: string): Wallet {
-    if (this.get(account).debt < CASINO.loan) throw new Error("Você não deve nada");
+  /** Paga 1.000 da dívida, ou ela toda com `all`. */
+  repay(account: string, all = false): Wallet {
+    const { debt } = this.get(account);
+    if (debt <= 0) throw new Error("Você não deve nada");
+    const amount = all ? debt : Math.min(debt, CASINO.loan);
     const done = this.sql.exec(`UPDATE casino_wallets SET chips = chips - ?, debt = debt - ? WHERE season = ? AND account = ? AND chips >= ?`,
-      CASINO.loan, CASINO.loan, this.season(), account, CASINO.loan);
+      amount, amount, this.season(), account, amount);
     if (done.rowsWritten === 0) throw new Error("Fichas insuficientes");
     return this.get(account);
   }
@@ -136,12 +155,19 @@ export class Wallets {
     const entryOf = (account: string | null) => account === null ? null : {
       account, nick: nicks.get(account) ?? account, balance: rows.find((r) => r.account === account)!.balance,
     };
-    const entry: HallEntry = { season: this.season(), ended: Date.now(), champion: entryOf(richest), paspalho: entryOf(paspalho) };
+    // Os 3 primeiros e os 3 últimos (do pior para cima), sem repetir ninguém. Todos empatados: ninguém se destaca.
+    const level = rows[0]?.balance === rows.at(-1)?.balance;
+    const top = level ? [] : rows.slice(0, 3).map((r) => entryOf(r.account)!);
+    const bottom = level ? [] : rows.slice(3).slice(-3).reverse().map((r) => entryOf(r.account)!);
+    const entry: HallEntry = {
+      season: this.season(), ended: Date.now(), champion: entryOf(richest), paspalho: entryOf(paspalho), top, bottom,
+    };
     this.sql.exec(`INSERT INTO casino_hall (season, ended, champion, champion_nick, champion_balance,
-        paspalho, paspalho_nick, paspalho_balance) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        paspalho, paspalho_nick, paspalho_balance, top, bottom) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       entry.season, entry.ended,
       entry.champion?.account ?? null, entry.champion?.nick ?? null, entry.champion?.balance ?? null,
-      entry.paspalho?.account ?? null, entry.paspalho?.nick ?? null, entry.paspalho?.balance ?? null);
+      entry.paspalho?.account ?? null, entry.paspalho?.nick ?? null, entry.paspalho?.balance ?? null,
+      JSON.stringify(top), JSON.stringify(bottom));
     this.sql.exec(`INSERT OR REPLACE INTO casino_meta (key, value) VALUES ('season', ?)`, entry.season + 1);
     this.sql.exec(`DELETE FROM casino_titles`);
     return entry;
@@ -149,12 +175,19 @@ export class Wallets {
 
   /** Da temporada mais nova para a mais antiga. */
   hall(): HallEntry[] {
-    return this.sql.exec<HallRow>(`SELECT * FROM casino_hall ORDER BY season DESC`).toArray().map((r) => ({
-      season: r.season,
-      ended: r.ended,
-      champion: winner(r.champion, r.champion_nick, r.champion_balance),
-      paspalho: winner(r.paspalho, r.paspalho_nick, r.paspalho_balance),
-    }));
+    return this.sql.exec<HallRow>(`SELECT * FROM casino_hall ORDER BY season DESC`).toArray().map((r) => {
+      const champion = winner(r.champion, r.champion_nick, r.champion_balance);
+      const paspalho = winner(r.paspalho, r.paspalho_nick, r.paspalho_balance);
+      // Temporadas de antes da lista: só o campeão e o PASPALHO.
+      return {
+        season: r.season,
+        ended: r.ended,
+        champion,
+        paspalho,
+        top: r.top ? JSON.parse(r.top) : champion ? [champion] : [],
+        bottom: r.bottom ? JSON.parse(r.bottom) : paspalho ? [paspalho] : [],
+      };
+    });
   }
 
   /** Conta apagada: saem as carteiras e os títulos. O hall é história e fica. */

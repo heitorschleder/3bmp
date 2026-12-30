@@ -3,6 +3,8 @@ import { Wallets } from "../../src/worker/casino/wallets";
 import { memorySql } from "./sql";
 
 const ALL = ["ana", "beto", "caio"];
+// Meio-dia de 30/12/2026 em Brasília.
+const DAY = Date.UTC(2026, 11, 30, 15);
 const NICKS = new Map([["ana", "Ana"], ["beto", "Beto"], ["caio", "Caio"]]);
 
 let sql: SqlStorage;
@@ -12,7 +14,7 @@ beforeEach(() => {
   wallets = new Wallets(sql);
 });
 
-const fresh = (account: string) => ({ account, chips: 1000, debt: 0, loans: 0, best: 0 });
+const fresh = (account: string) => ({ account, chips: 1000, debt: 0, loans: 0, best: 0, lastLoan: 0 });
 
 describe("começo, débito e crédito", () => {
   it("cria a carteira com 1.000 na primeira temporada", () => {
@@ -62,14 +64,34 @@ describe("começo, débito e crédito", () => {
 
 describe("empréstimo, pagamento e perdão", () => {
   it("empresta 1.000 sem mudar o saldo", () => {
-    expect(wallets.loan("ana")).toEqual({ account: "ana", chips: 2000, debt: 1000, loans: 1, best: 0 });
+    expect(wallets.loan("ana", DAY)).toEqual({ account: "ana", chips: 2000, debt: 1000, loans: 1, best: 0, lastLoan: DAY });
     expect(wallets.ranking(["ana"]).rows[0]!.balance).toBe(1000);
   });
 
   it("paga 1.000 da dívida", () => {
-    wallets.loan("ana");
-    wallets.loan("ana");
-    expect(wallets.repay("ana")).toEqual({ account: "ana", chips: 2000, debt: 1000, loans: 2, best: 0 });
+    wallets.loan("ana", DAY);
+    wallets.loan("ana", DAY + 86_400_000);
+    expect(wallets.repay("ana")).toEqual({ account: "ana", chips: 2000, debt: 1000, loans: 2, best: 0, lastLoan: DAY + 86_400_000 });
+  });
+
+  it("quita a dívida toda de uma vez, se tiver fichas", () => {
+    wallets.loan("ana", DAY);
+    wallets.loan("ana", DAY + 86_400_000);
+    wallets.debit("ana", 1500);
+    expect(() => wallets.repay("ana", true)).toThrow("Fichas insuficientes");
+    wallets.credit("ana", 500);
+    expect(wallets.repay("ana", true)).toMatchObject({ chips: 0, debt: 0 });
+  });
+
+  it("um empréstimo por dia, no horário de Brasília", () => {
+    // 23h59 de um dia e meia-noite do seguinte em Brasília (UTC−3).
+    const lastMinute = Date.UTC(2026, 11, 31, 2, 59);
+    wallets.loan("ana", Date.UTC(2026, 11, 30, 3, 0));
+    expect(() => wallets.loan("ana", lastMinute)).toThrow("Só um empréstimo por dia");
+    expect(wallets.get("ana")).toMatchObject({ chips: 2000, debt: 1000, loans: 1 });
+    expect(wallets.loan("ana", lastMinute + 60_000)).toMatchObject({ chips: 3000, debt: 2000, loans: 2 });
+    // Outra pessoa não é afetada.
+    expect(wallets.loan("beto", lastMinute + 60_000)).toMatchObject({ debt: 1000 });
   });
 
   it("recusa pagar sem dívida ou sem fichas", () => {
@@ -85,6 +107,8 @@ describe("empréstimo, pagamento e perdão", () => {
     expect(wallets.forgive("ana")).toBe(1000);
     expect(wallets.get("ana")).toMatchObject({ chips: 2000, debt: 0, loans: 1 });
     expect(wallets.forgive("ana")).toBe(0);
+    // Perdoar não libera outro empréstimo no mesmo dia.
+    expect(() => wallets.loan("ana")).toThrow("Só um empréstimo por dia");
   });
 });
 
@@ -171,6 +195,13 @@ describe("temporadas", () => {
       season: 1, ended: expect.any(Number),
       champion: { account: "ana", nick: "Ana", balance: 1500 },
       paspalho: { account: "caio", nick: "Caio", balance: -500 },
+      // Com 3 contas, todas cabem nos 3 primeiros: os últimos não repetem ninguém.
+      top: [
+        { account: "ana", nick: "Ana", balance: 1500 },
+        { account: "beto", nick: "Beto", balance: 1000 },
+        { account: "caio", nick: "Caio", balance: -500 },
+      ],
+      bottom: [],
     });
     expect(entry.ended).toBeGreaterThanOrEqual(before);
     expect(wallets.hall()).toEqual([entry]);
@@ -185,10 +216,47 @@ describe("temporadas", () => {
   });
 
   it("sem campeão nem PASPALHO quando todos empatam, com o hall do mais novo ao mais antigo", () => {
-    expect(wallets.newSeason(NICKS, ALL)).toMatchObject({ season: 1, champion: null, paspalho: null });
+    expect(wallets.newSeason(NICKS, ALL)).toMatchObject({ season: 1, champion: null, paspalho: null, top: [], bottom: [] });
     wallets.newSeason(NICKS, ALL);
     expect(wallets.hall().map((e) => e.season)).toEqual([2, 1]);
     expect(wallets.hall()[1]).toMatchObject({ champion: null, paspalho: null });
+  });
+});
+
+describe("banco de antes", () => {
+  it("acrescenta as colunas novas e mantém as carteiras", () => {
+    const old = memorySql();
+    old.exec(`CREATE TABLE casino_wallets (season INTEGER NOT NULL, account TEXT NOT NULL, chips INTEGER NOT NULL, debt INTEGER NOT NULL,
+        loans INTEGER NOT NULL, best INTEGER NOT NULL, PRIMARY KEY (season, account));
+      INSERT INTO casino_wallets VALUES (1, 'ana', 700, 1000, 1, 50);
+      CREATE TABLE casino_hall (season INTEGER PRIMARY KEY, ended INTEGER NOT NULL, champion TEXT, champion_nick TEXT,
+        champion_balance INTEGER, paspalho TEXT, paspalho_nick TEXT, paspalho_balance INTEGER);`);
+    const w = new Wallets(old);
+    expect(w.get("ana")).toEqual({ account: "ana", chips: 700, debt: 1000, loans: 1, best: 50, lastLoan: 0 });
+    expect(w.loan("ana", DAY)).toMatchObject({ chips: 1700, lastLoan: DAY });
+    new Wallets(old);
+  });
+});
+
+describe("os 3 primeiros e os 3 últimos", () => {
+  it("guarda os 3 primeiros e os 3 últimos, do pior para cima, e lê o hall antigo", () => {
+    const people = ["a", "b", "c", "d", "e", "f", "g"];
+    people.forEach((p, i) => wallets.credit(p, (7 - i) * 10));
+    const entry = wallets.newSeason(new Map(people.map((p) => [p, p.toUpperCase()])), people);
+    expect(entry.top.map((e) => e.nick)).toEqual(["A", "B", "C"]);
+    expect(entry.bottom.map((e) => e.nick)).toEqual(["G", "F", "E"]);
+    expect(wallets.hall()[0]).toEqual(entry);
+    // Temporada gravada antes das colunas novas: só o campeão e o PASPALHO.
+    sql.exec(`UPDATE casino_hall SET top = NULL, bottom = NULL`);
+    expect(wallets.hall()[0]).toMatchObject({ top: [{ nick: "A" }], bottom: [{ nick: "G" }] });
+  });
+
+  it("com 5 contas, os últimos são só quem não está entre os primeiros", () => {
+    const people = ["a", "b", "c", "d", "e"];
+    people.forEach((p, i) => wallets.credit(p, (5 - i) * 10));
+    const entry = wallets.newSeason(new Map(people.map((p) => [p, p])), people);
+    expect(entry.top.map((e) => e.account)).toEqual(["a", "b", "c"]);
+    expect(entry.bottom.map((e) => e.account)).toEqual(["e", "d"]);
   });
 });
 
