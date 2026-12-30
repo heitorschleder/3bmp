@@ -64,6 +64,8 @@ export class Accounts {
     if (!have.has("jailed")) sql.exec(`ALTER TABLE accounts ADD COLUMN jailed INTEGER NOT NULL DEFAULT 0`);
     if (!have.has("jail_count")) sql.exec(`ALTER TABLE accounts ADD COLUMN jail_count INTEGER NOT NULL DEFAULT 0`);
     if (!have.has("jailed_at")) sql.exec(`ALTER TABLE accounts ADD COLUMN jailed_at INTEGER NOT NULL DEFAULT 0`);
+    // O canal de voz em que a pessoa estava ao ser presa: é para onde ela volta.
+    if (!have.has("jail_from")) sql.exec(`ALTER TABLE accounts ADD COLUMN jail_from TEXT`);
   }
 
   async register(username: unknown, password: unknown, nick: unknown): Promise<Account> {
@@ -161,10 +163,24 @@ export class Accounts {
     this.sql.exec(`UPDATE accounts SET silenced = ? WHERE id = ?`, on ? 1 : 0, id);
   }
 
-  /** Prende (somando uma ida à prisão, se ainda não estava) ou solta. */
-  setJailed(id: string, on: boolean) {
-    if (on) this.sql.exec(`UPDATE accounts SET jailed = 1, jail_count = jail_count + 1, jailed_at = ? WHERE id = ? AND jailed = 0`, Date.now(), id);
-    else this.sql.exec(`UPDATE accounts SET jailed = 0 WHERE id = ?`, id);
+  /** Prende (somando uma ida à prisão, se ainda não estava) ou solta. `from` é o canal de voz de onde saiu. */
+  setJailed(id: string, on: boolean, from: string | null = null, now = Date.now()) {
+    if (on) {
+      this.sql.exec(`UPDATE accounts SET jailed = 1, jail_count = jail_count + 1, jailed_at = ?, jail_from = ? WHERE id = ? AND jailed = 0`,
+        now, from, id);
+    } else this.sql.exec(`UPDATE accounts SET jailed = 0, jail_from = NULL WHERE id = ?`, id);
+  }
+
+  /** Quem já cumpriu os JAIL_MIN_MS, com o canal de onde saiu (null se não estava em nenhum). */
+  dueReleases(now = Date.now()): { id: string; from: string | null }[] {
+    return this.sql.exec<{ id: string; from: string | null }>(
+      `SELECT id, jail_from AS "from" FROM accounts WHERE jailed = 1 AND jailed_at + ? <= ?`, JAIL_MIN_MS, now).toArray();
+  }
+
+  /** Quando vence a próxima pena, ou null se ninguém está preso. */
+  nextRelease(): number | null {
+    const row = this.sql.exec<{ at: number | null }>(`SELECT min(jailed_at) + ? AS at FROM accounts WHERE jailed = 1`, JAIL_MIN_MS).one();
+    return row.at ?? null;
   }
 
   async changePassword(id: string, current: unknown, next: unknown) {

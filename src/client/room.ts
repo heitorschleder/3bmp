@@ -345,7 +345,7 @@ export class RoomClient {
       this.voice.reconcile();
     } else if (msg.t === "moved" && msg.released) {
       // Saiu da prisão. A conta (com jailed false) chega antes, então já pode entrar na voz.
-      this.notice.value = msg.channel ? "" : "Você saiu da prisão. Entre no canal de voz que quiser.";
+      this.notice.value = msg.channel ? `Você saiu da prisão e voltou para ${msg.channel}.` : "Você saiu da prisão. Entre no canal de voz que quiser.";
       if (msg.channel) void this.voice.join(msg.channel);
     } else if (msg.t === "moved") {
       this.voice.movedTo(msg.channel);

@@ -51,6 +51,7 @@ export class Room extends DurableObject<Env> {
 
   /** O aviso do banner acabou (passa para o próximo da fila) ou venceu um prazo da mesa do Cassino. */
   override async alarm() {
+    this.releaseDue();
     const wake = this.casino.wake();
     let failed = false;
     try {
@@ -71,9 +72,34 @@ export class Room extends DurableObject<Env> {
     let table = this.casino.wake();
     if (table !== null && casinoFailed) table = Math.max(table, Date.now() + 10_000);
     // O alarme é um só para o banner e para a mesa: vale o que vencer primeiro.
-    const next = [wake, table].filter((w): w is number => w !== null);
+    const next = [wake, table, this.accounts.nextRelease()].filter((w): w is number => w !== null);
     if (next.length) await this.ctx.storage.setAlarm(Math.max(Date.now(), Math.min(...next)));
     for (const [ws] of this.members()) send(ws, { t: "banner", banner });
+  }
+
+  /**
+   * Quem cumpriu os 15 s na prisão é solto e volta para o canal de voz em que estava
+   * (o navegador entra nele ao receber o aviso). Quem não estava em nenhum só é solto.
+   */
+  private releaseDue() {
+    const due = this.accounts.dueReleases();
+    if (!due.length) return;
+    for (const { id } of due) this.accounts.setJailed(id, false);
+    // A conta nova vai antes do aviso: quem é solto já entra na voz ao recebê-lo.
+    this.broadcastAccounts();
+    for (const { id, from } of due) {
+      const channel = from !== null && isVoiceChannel(from) ? from : null;
+      for (const [target, m] of this.members()) {
+        if (m.id === id) send(target, { t: "moved", channel, released: true });
+      }
+    }
+    this.broadcast();
+  }
+
+  /** Acorda o alarme em `at`, se ele não já for disparar antes. */
+  private async wakeBy(at: number) {
+    const current = await this.ctx.storage.getAlarm();
+    if (current === null || at < current) await this.ctx.storage.setAlarm(Math.max(Date.now(), at));
   }
 
   /** Depois de cada pedido do Cassino, mesmo recusado: anúncios no banner, a mesa para todos e o próximo prazo. */
@@ -367,7 +393,7 @@ export class Room extends DurableObject<Env> {
       if (me?.jailed) {
         // Depois de JAIL_MIN_MS preso, entrar num canal de voz solta a pessoa.
         const left = Math.ceil((me.jailedUntil - Date.now()) / 1000);
-        if (left > 0) throw new Error(`Você está na prisão. Pode sair sozinho em ${left} s.`);
+        if (left > 0) throw new Error(`Você está na prisão. Sai em ${left} s.`);
         this.accounts.setJailed(me.id, false);
         this.broadcastAccounts();
       }
@@ -552,7 +578,10 @@ export class Room extends DurableObject<Env> {
       this.check(ws, POWERS.MOVE, account);
       if (channel !== undefined && (on === true || !isVoiceChannel(channel))) throw new Error("Pedido inválido");
       if (account === member(ws)!.id) throw new Error("Você não pode mandar a si mesmo para a prisão");
-      this.accounts.setJailed(account, on === true);
+      // Ao prender, guarda o canal de voz de onde a pessoa saiu: é para lá que ela volta depois da pena.
+      const from = on === true ? [...this.members()].find(([, m]) => m.id === account && m.voice)?.[1].voice?.channel ?? null : null;
+      this.accounts.setJailed(account, on === true, from);
+      if (on === true) await this.wakeBy(this.accounts.nextRelease()!);
       // Na prisão não se joga: levanta da mesa (com aposta em jogo, sai no pagamento).
       if (on === true) await this.casinoDo(() => this.casino.stand(account, Date.now()));
       // A conta nova vai antes do aviso: quem é solto já entra na voz ao recebê-lo.

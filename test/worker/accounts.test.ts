@@ -80,6 +80,24 @@ describe("contas", () => {
     expect(a.get(ana.id)!.jailedUntil).toBe(0);
   });
 
+  it("solta quem cumpriu os 15 s, guardando o canal de onde saiu", async () => {
+    const a = fresh();
+    const ana = await a.register("ana", "senha-boa-1", "Ana");
+    const beto = await a.register("beto", "senha-boa-1", "Beto");
+    expect(a.nextRelease()).toBeNull();
+    a.setJailed(ana.id, true, "Partida 2", 1000);
+    a.setJailed(beto.id, true, null, 5000);
+    expect(a.nextRelease()).toBe(16_000);
+    expect(a.dueReleases(15_999)).toEqual([]);
+    expect(a.dueReleases(16_000)).toEqual([{ id: ana.id, from: "Partida 2" }]);
+    a.setJailed(ana.id, false);
+    expect(a.nextRelease()).toBe(20_000);
+    expect(a.dueReleases(20_000)).toEqual([{ id: beto.id, from: null }]);
+    // Presa de novo sem canal: não volta para o canal da vez anterior.
+    a.setJailed(ana.id, true, null, 30_000);
+    expect(a.dueReleases(45_000)).toContainEqual({ id: ana.id, from: null });
+  });
+
   it("silêncio fica gravado e conta removida some", async () => {
     const a = fresh();
     const ana = await a.register("ana", "senha-boa-1", "Ana");
