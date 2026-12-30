@@ -70,6 +70,7 @@ export class Wallets {
   /** `win` é o prêmio líquido da mão, para o recorde em `best`. */
   credit(account: string, amount: number, win?: number): void {
     checkAmount(amount);
+    if (win !== undefined && !(Number.isSafeInteger(win) && win >= 0)) throw new Error("Valor inválido");
     this.get(account);
     this.sql.exec(`UPDATE casino_wallets SET chips = chips + ?, best = max(best, ?) WHERE season = ? AND account = ?`,
       amount, win ?? 0, this.season(), account);
@@ -107,9 +108,11 @@ export class Wallets {
     const rows = this.rows(accounts);
     const before = this.holders();
     // O título é de quem está sozinho no extremo. Num empate, só continua com quem já o tinha.
+    // Com todos iguais (ou uma conta só) não há extremo: ninguém tem título.
+    const level = rows[0]?.balance === rows.at(-1)?.balance;
     const holder = (extreme: number | undefined, current: string | null) => {
       const tied = rows.filter((r) => r.balance === extreme).map((r) => r.account);
-      if (rows.length < 2) return null;
+      if (level) return null;
       if (tied.length === 1) return tied[0]!;
       return current !== null && tied.includes(current) ? current : null;
     };

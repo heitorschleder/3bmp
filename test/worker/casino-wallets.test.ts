@@ -45,6 +45,15 @@ describe("começo, débito e crédito", () => {
     expect(wallets.get("ana")).toMatchObject({ chips: 1800, best: 100 });
   });
 
+  it("recusa prêmio que não é inteiro de zero para cima", () => {
+    for (const bad of [-1, 1.5, NaN, Infinity, "10" as unknown as number]) {
+      expect(() => wallets.credit("ana", 100, bad)).toThrow("Valor inválido");
+    }
+    expect(wallets.get("ana")).toEqual(fresh("ana"));
+    wallets.credit("ana", 100, 0);
+    expect(wallets.get("ana")).toMatchObject({ chips: 1100, best: 0 });
+  });
+
   it("guarda as carteiras no banco", () => {
     wallets.debit("ana", 10);
     expect(new Wallets(sql).get("ana").chips).toBe(990);
@@ -131,6 +140,16 @@ describe("títulos", () => {
     wallets.credit("beto", 900);
     wallets.credit("caio", 900);
     expect(wallets.titles(ALL)).toEqual({ richest: null, paspalho: "ana", changed: ["richest", "paspalho"] });
+  });
+
+  it("somem quando todos ficam empatados, mesmo tendo dono", () => {
+    wallets.credit("ana", 500);
+    wallets.debit("beto", 500);
+    expect(wallets.titles(["ana", "beto"])).toEqual({ richest: "ana", paspalho: "beto", changed: ["richest", "paspalho"] });
+    wallets.debit("ana", 500);
+    wallets.credit("beto", 500);
+    expect(wallets.titles(["ana", "beto"])).toEqual({ richest: null, paspalho: null, changed: ["richest", "paspalho"] });
+    expect(wallets.ranking(["ana", "beto"])).toMatchObject({ richest: null, paspalho: null });
   });
 
   it("some quando o dono sai da lista", () => {
