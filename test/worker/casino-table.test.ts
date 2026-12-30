@@ -193,14 +193,14 @@ describe("laterais", () => {
   it("Perfect Pairs 8♥8♥ com 10 rende 260 logo na distribuição", () => {
     const { table, credits, of } = solo("8♥,10♠,8♥,7♣", 100, 10, 0);
     expect(table.view().phase).toBe("playing");
-    expect(credits).toEqual([{ account: "ana", n: 260, win: 150 }]);
+    expect(credits).toEqual([{ account: "ana", n: 260 }]);
     expect(table.view().seats[0]!.side).toEqual({ pairs: "perfect", paid: 260 });
     expect(of("ana")).toBe(-110 + 260);
   });
 
   it("21+3 paga conforme a tabela", () => {
     const { table, credits } = solo("7♥,8♥,9♥,K♣", 100, 0, 10);
-    expect(credits).toEqual([{ account: "ana", n: 410, win: 300 }]);
+    expect(credits).toEqual([{ account: "ana", n: 410 }]);
     expect(table.view().seats[0]!.side).toEqual({ three: "straightFlush", paid: 410 });
   });
 
@@ -260,6 +260,30 @@ describe("prazos", () => {
     table.tick(bank, 100_000 + CASINO.turnMs);
     expect(table.view().phase).toBe("settled");
     expect(table.view().seats[0]).toBeNull();
+  });
+
+  it("a ausência conta uma vez por rodada, mesmo com mãos divididas", () => {
+    const table = rigged("8♠,9♥,8♦,7♣,3♥,2♣,10♦,10♠,10♥,9♦,9♣");
+    const { bank } = fakeBank();
+    table.sit("ana", 0);
+    table.bet(bank, "ana", 100, 0, 0, 0);
+    table.act(bank, "ana", "split", 1000);
+    table.tick(bank, 1000 + CASINO.turnMs);
+    expect(table.view().turn).toEqual({ seat: 0, hand: 1 });
+    table.tick(bank, 1000 + 2 * CASINO.turnMs);
+    expect(table.view().phase).toBe("settled");
+    expect(table.view().seats[0]).not.toBeNull();
+    table.bet(bank, "ana", 100, 0, 0, 100_000);
+    table.tick(bank, 100_000 + CASINO.turnMs);
+    expect(table.view().phase).toBe("settled");
+    expect(table.view().seats[0]).toBeNull();
+  });
+
+  it("o recorde só vem do pagamento da rodada", () => {
+    const { table, bank, credits } = solo("8♥,10♠,8♥,7♣,2♦", 100, 10, 0);
+    table.act(bank, "ana", "stand", 1000);
+    // Lateral 260 na distribuição, sem recorde; 16 contra 19 perde, sem crédito no pagamento.
+    expect(credits).toEqual([{ account: "ana", n: 260 }]);
   });
 
   it("agir zera a contagem de vezes perdidas", () => {

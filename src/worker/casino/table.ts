@@ -19,8 +19,10 @@ interface Hand extends PublicHand {
 
 interface Seat extends Omit<PublicSeat, "hands" | "active"> {
   hands: Hand[];
-  /** Vezes seguidas em que o prazo acabou sem a pessoa agir. */
+  /** Rodadas seguidas em que o prazo acabou sem a pessoa agir. */
   idle: number;
+  /** Já perdeu uma vez nesta rodada: a ausência conta uma vez só por rodada. */
+  missed: boolean;
   /** Pediu para levantar no meio da rodada: sai no pagamento. */
   leaving: boolean;
   /** Saldo da rodada até agora: créditos menos débitos. */
@@ -58,7 +60,9 @@ export class Table {
   }
 
   static fromJSON(json: string, shoe?: () => Shoe): Table {
-    const table = new Table(shoe);
+    // Sem passar pelo construtor, para não embaralhar um sapato que seria jogado fora.
+    const table = Object.create(Table.prototype) as Table;
+    table.shoe = shoe ?? newShoe;
     table.s = JSON.parse(json) as State;
     return table;
   }
@@ -97,7 +101,7 @@ export class Table {
     if (this.seatOf(account) !== null) throw new Error("Você já está sentado");
     if (this.s.seats[seat]) throw new Error("Cadeira ocupada");
     this.s.seats[seat] = {
-      account, bet: null, hands: [], insurance: null, streak: 0, idle: 0, leaving: false, net: 0,
+      account, bet: null, hands: [], insurance: null, streak: 0, idle: 0, missed: false, leaving: false, net: 0,
     };
   }
 
@@ -193,6 +197,7 @@ export class Table {
     }
     closeAt21(hand);
     seat.idle = 0;
+    seat.missed = false;
     if (hand.done) this.advance(bank, now);
     else this.s.deadline = now + CASINO.turnMs;
   }
@@ -211,7 +216,8 @@ export class Table {
         // Mão já parada aqui é de quem levantou; senão o tempo acabou.
         if (!hand.done) {
           hand.done = true;
-          seat.idle++;
+          if (!seat.missed) seat.idle++;
+          seat.missed = true;
         }
         this.advance(bank, now);
       } else this.s.deadline = null;
@@ -250,7 +256,7 @@ export class Table {
     const { s } = this;
     for (const seat of s.seats) {
       if (!seat) continue;
-      Object.assign(seat, { bet: null, hands: [], insurance: null, net: 0 });
+      Object.assign(seat, { bet: null, hands: [], insurance: null, net: 0, missed: false });
       delete seat.side;
     }
     Object.assign(s, { phase: "betting", dealer: [], turn: null, deadline: now + CASINO.betMs, round: s.round + 1 });
@@ -297,7 +303,7 @@ export class Table {
       side.paid += three * (trio.pays + 1);
     }
     seat.side = side;
-    if (side.paid) this.pay(bank, seat, side.paid);
+    if (side.paid) this.pay(bank, seat, side.paid, false);
   }
 
   // Peek: com Ás ou 10 à mostra, o blackjack do dealer encerra a rodada antes da vez dos jogadores.
@@ -350,7 +356,7 @@ export class Table {
       }
       // Seguro paga 2:1, mais o próprio seguro de volta.
       if (dealerBj && seat.insurance) total += seat.insurance * 3;
-      if (total) this.pay(bank, seat, total);
+      if (total) this.pay(bank, seat, total, true);
       if (seat.net > 0) seat.streak++;
       else if (seat.net < 0) seat.streak = 0;
       if (seat.leaving || seat.idle >= CASINO.maxIdle) s.seats[i] = null;
@@ -362,9 +368,10 @@ export class Table {
     }
   }
 
-  private pay(bank: Bank, seat: Seat, n: number): void {
+  // Só o crédito do pagamento leva o lucro da rodada para o recorde; o das laterais, não.
+  private pay(bank: Bank, seat: Seat, n: number, record: boolean): void {
     const net = seat.net + n;
-    bank.credit(seat.account, n, net > 0 ? net : undefined);
+    bank.credit(seat.account, n, record && net > 0 ? net : undefined);
     seat.net = net;
   }
 }
