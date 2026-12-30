@@ -24,6 +24,8 @@ export class People {
     if (!sql.exec(`SELECT 1 FROM tags WHERE fixed = 1`).toArray().length) {
       sql.exec(`INSERT INTO tags (name, color, perms, fixed) VALUES ('Admin', ?, ?, 1)`, ADMIN_COLOR, ALL_POWERS);
     }
+    // Bancos antigos guardam o Admin com os poderes de antes: ele sempre tem todos.
+    sql.exec(`UPDATE tags SET perms = ? WHERE fixed = 1`, ALL_POWERS);
   }
 
   /** Guarda a foto pelo hash do conteúdo: a mesma foto enviada de novo não ocupa mais espaço. */

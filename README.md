@@ -79,6 +79,7 @@ Qualquer pessoa cria tags com nome e cor e põe em qualquer um, pelo cartão. Um
 | Apagar mensagens | Apagar mensagens de outros |
 | Avisos | Mandar aviso sem esperar, furar a fila e derrubar o aviso no ar |
 | Gerenciar contas | Trocar o apelido, gerar senha nova e remover contas |
+| Gerenciar cassino | Começar uma nova temporada e perdoar dívidas |
 
 A **Prisão** fica embaixo dos canais de voz. Quem tem Mover pessoas arrasta alguém para lá (ou usa o cartão da pessoa). Lá não tem canal de voz nem como começar a compartilhar a tela; quem já estava compartilhando continua. A prisão fica gravada na conta, então sair e entrar de novo não solta: para soltar, arraste a pessoa da Prisão para um canal ou use "Soltar da prisão". Depois de 15 segundos presa, a própria pessoa também pode sair: basta entrar no canal de voz que quiser (o painel mostra a contagem). Cada conta mostra quantas vezes foi para a prisão.
 

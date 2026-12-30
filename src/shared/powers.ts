@@ -10,8 +10,9 @@ export const POWERS = {
   DELETE: 32,
   BANNER: 64,
   ACCOUNTS: 128,
+  CASINO: 256,
 } as const;
-export const ALL_POWERS = 255;
+export const ALL_POWERS = 511;
 
 /** Nome e explicação de cada poder, na ordem em que aparecem na tela. */
 export const POWER_LABELS: [bit: number, label: string, description: string][] = [
@@ -23,6 +24,7 @@ export const POWER_LABELS: [bit: number, label: string, description: string][] =
   [POWERS.DELETE, "Apagar mensagens", "Apagar mensagens de outras pessoas"],
   [POWERS.BANNER, "Avisos", "Mandar aviso sem esperar, furar a fila e derrubar o aviso no ar"],
   [POWERS.ACCOUNTS, "Gerenciar contas", "Trocar o apelido, gerar senha nova e remover contas"],
+  [POWERS.CASINO, "Gerenciar cassino", "Começar uma nova temporada e perdoar dívidas"],
 ];
 
 export interface Actor {

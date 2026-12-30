@@ -78,3 +78,14 @@ it("com o poder de avisos, o aviso fura a fila sem esperar", () => {
   p.drop();
   expect(p.advance(4000).banner.current).toBe(null);
 });
+
+it("o Admin de bancos antigos (255) ganha o poder Gerenciar cassino ao reabrir", () => {
+  const sql = memorySql();
+  const p = new People(sql);
+  p.makeAdmin("ana");
+  sql.exec(`UPDATE tags SET perms = 255 WHERE fixed = 1`);
+  const reopened = new People(sql);
+  expect(reopened.tags().tags.find((t) => t.fixed)).toMatchObject({ perms: ALL_POWERS });
+  expect(reopened.actor("ana")).toEqual({ perms: ALL_POWERS, admin: true });
+  expect(reopened.actor("ana").perms & POWERS.CASINO).toBe(POWERS.CASINO);
+});
