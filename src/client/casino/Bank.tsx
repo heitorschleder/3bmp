@@ -1,0 +1,54 @@
+import { useState } from "preact/hooks";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { CASINO } from "../../shared/blackjack";
+import type { RoomClient } from "../room";
+
+/** Números como no Brasil (1.350), com o sinal de menos de verdade (−3.000). */
+export const fmt = (n: number) => n.toLocaleString("pt-BR").replace("-", "−");
+
+/** Roda um pedido da mesa e mostra o erro do servidor, se houver. */
+export async function attempt(what: () => Promise<unknown>) {
+  try {
+    await what();
+    return true;
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : "Não deu certo");
+    return false;
+  }
+}
+
+/** A carteira de quem está vendo: quem nunca jogou ainda não tem linha e começa com 1.000. */
+export function walletOf(room: RoomClient) {
+  const me = room.me.value;
+  const row = room.ranking.value?.rows.find((r) => r.account === me);
+  return row ?? { account: me, chips: CASINO.start, debt: 0, loans: 0, best: 0, balance: CASINO.start };
+}
+
+/** Banca: fichas, dívida e saldo, com empréstimo e pagamento de 1.000 em 1.000. */
+export function Bank({ room }: { room: RoomClient }) {
+  const wallet = walletOf(room);
+  const [busy, setBusy] = useState(false);
+  const run = async (op: "casinoLoan" | "casinoRepay") => {
+    setBusy(true);
+    await attempt(() => room.request(op, {}));
+    setBusy(false);
+  };
+  return (
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div role="status" aria-label="Banca" class="flex items-baseline gap-4 tabular-nums">
+        <span class="text-sm text-muted-foreground">Fichas <b class="font-display text-lg font-semibold text-foreground">{fmt(wallet.chips)}</b></span>
+        {wallet.debt > 0 && (
+          <span class="text-sm text-muted-foreground">Dívida <b class="font-display text-lg font-semibold text-[#e0796f]">{fmt(wallet.debt)}</b></span>
+        )}
+        <span class={`font-display text-2xl font-semibold tracking-wide ${wallet.balance < 0 ? "text-[#e0796f]" : "text-[#e3c47d]"}`}>
+          Saldo: {fmt(wallet.balance)}
+        </span>
+      </div>
+      <div class="flex gap-1.5">
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => run("casinoLoan")}>Pedir {fmt(CASINO.loan)}</Button>
+        <Button size="sm" variant="ghost" disabled={busy || wallet.debt === 0} onClick={() => run("casinoRepay")}>Pagar {fmt(CASINO.loan)}</Button>
+      </div>
+    </div>
+  );
+}

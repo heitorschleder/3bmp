@@ -1,26 +1,213 @@
-import type { Phase } from "../../shared/protocol";
+import { useState } from "preact/hooks";
+import { CASINO, PAIR_LABEL, THREE_LABEL, handValue, type Card as CardData } from "../../shared/blackjack";
+import type { Phase, PublicHand, PublicSeat, TableView } from "../../shared/protocol";
 import type { RoomClient } from "../room";
+import { Actions, Deadline } from "./Actions";
+import { Bank, attempt, fmt } from "./Bank";
+import { BetBar } from "./BetBar";
+import { Card } from "./Card";
+import { Ranking } from "./Ranking";
 
 const PHASES: Record<Phase, string> = {
-  idle: "Esperando jogadores", betting: "Apostas abertas", insurance: "Seguro",
-  playing: "Em jogo", dealer: "Vez do dealer", settled: "Pagamento",
+  idle: "Esperando apostas", betting: "Apostas abertas", insurance: "Seguro",
+  playing: "Em jogo", dealer: "Vez do dealer", settled: "Rodada paga",
 };
 
-/** Mesa provisória: a fase e quem está em cada cadeira, só em texto. */
+const RESULTS: Record<NonNullable<PublicHand["result"]>, [label: string, tone: string]> = {
+  blackjack: ["Blackjack!", "bg-[#e3c47d] text-[#1a1408]"],
+  win: ["Ganhou", "bg-[#2f8f5b] text-white"],
+  push: ["Empate", "bg-[#55524c] text-white"],
+  lose: ["Perdeu", "bg-black/60 text-[#e0796f]"],
+  bust: ["Estourou", "bg-[#8c2a22] text-white"],
+};
+
+// Cadeiras num arco: a do meio mais perto de quem olha, as das pontas subindo para o dealer.
+const lift = (i: number) => `${-((i - (CASINO.seats - 1) / 2) ** 2) * 7}px`;
+
+/** Total da mão: o mole aparece com os dois valores (7/17), menos no 21. */
+function total(cards: CardData[]) {
+  const { total: t, soft } = handValue(cards);
+  return soft && t < 21 ? `${t - 10}/${t}` : String(t);
+}
+
+/** A mesa: dealer no alto, as 7 cadeiras em arco e, embaixo, a vez, as apostas e a banca. */
 export default function Table({ room }: { room: RoomClient }) {
   const table = room.casino.value;
+  const me = room.me.value;
+  const nick = (id: string) => room.accountOf(id)?.nick ?? "Conta removida";
+  if (!table) {
+    return <section aria-label="Mesa de blackjack" class="p-4 text-muted-foreground">Abrindo a mesa…</section>;
+  }
+  const mine = table.seats.findIndex((seat) => seat?.account === me);
+  const seated = mine >= 0;
+
   return (
-    <section aria-label="Mesa de blackjack" class="min-h-0 flex-1 overflow-y-auto p-4">
-      {table && (
-        <>
-          <p class="pb-2 font-medium">{PHASES[table.phase]}</p>
-          <ul class="text-sm text-muted-foreground">
-            {table.seats.map((seat, i) => (
-              <li key={i}>Cadeira {i + 1}: {seat ? (room.accountOf(seat.account)?.nick ?? "Conta removida") : "livre"}</li>
-            ))}
-          </ul>
-        </>
-      )}
+    // contain: a largura da fileira de cadeiras não pode alargar a página no celular; ela rola dentro da mesa.
+    <section aria-label="Mesa de blackjack" class="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#0a0c0b] [contain:inline-size]">
+      <header class="flex items-center gap-3 border-b px-4 py-2">
+        <h2 class="font-display text-xl tracking-wide">{PHASES[table.phase]}</h2>
+        {table.round > 0 && <span class="text-sm tabular-nums text-muted-foreground">Rodada {fmt(table.round)}</span>}
+        <span class="flex-1" />
+        <Ranking room={room} />
+      </header>
+
+      {/* O feltro: a única coisa ousada da tela. Inclinado em perspectiva, só com CSS. */}
+      <div class="relative isolate flex min-h-[26rem] flex-1 flex-col overflow-hidden [perspective:1100px]">
+        <div aria-hidden class="absolute -inset-x-[8%] top-[2%] -bottom-[28%] -z-10 origin-top rounded-b-[50%_42%] border-[14px] border-t-0 border-[#2a1b12] bg-[radial-gradient(ellipse_at_50%_18%,#1f6e55_0%,#11463a_45%,#0a2c24_100%)] shadow-[inset_0_0_0_2px_#c8a45a,inset_0_30px_80px_rgba(0,0,0,.45),0_30px_60px_rgba(0,0,0,.6)] [transform:rotateX(28deg)]">
+          <svg viewBox="0 0 1000 520" class="absolute inset-x-0 top-[9%] w-full" fill="none">
+            <path id="felt-arc" d="M150,150 Q500,430 850,150" />
+            <path id="felt-arc-2" d="M170,195 Q500,470 830,195" />
+            <text class="fill-[#e3c47d]/70 font-display" font-size="34" letter-spacing="6" text-anchor="middle">
+              <textPath href="#felt-arc" startOffset="50%">BLACKJACK PAGA 3 PARA 2</textPath>
+            </text>
+            <text class="fill-white/30 font-display" font-size="20" letter-spacing="4" text-anchor="middle">
+              <textPath href="#felt-arc-2" startOffset="50%">O DEALER PARA EM TODO 17 · SEGURO PAGA 2 PARA 1</textPath>
+            </text>
+          </svg>
+        </div>
+
+        <Dealer table={table} />
+
+        <ol aria-label="Cadeiras"
+          class="mt-auto flex snap-x items-end gap-2 overflow-x-auto px-3 pt-24 pb-4 md:justify-between md:overflow-visible md:px-6">
+          {table.seats.map((seat, i) => (
+            <li key={i} class="w-28 shrink-0 snap-center md:w-auto md:max-w-32 md:flex-1 md:shrink" style={{ "--lift": lift(i) }}>
+              <div class="md:translate-y-[var(--lift)]">
+                {seat
+                  ? <Seat room={room} table={table} seat={seat} index={i} nick={nick(seat.account)} mine={i === mine} />
+                  : <Empty room={room} index={i} canSit={!seated} />}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <footer class="grid gap-3 border-t bg-card px-4 py-3">
+        {table.deadline !== null && (
+          <Deadline deadline={table.deadline} total={table.phase === "betting" ? CASINO.betMs : CASINO.turnMs} />
+        )}
+        <Dock room={room} table={table} mine={mine} nick={nick} />
+        <div class="border-t pt-3"><Bank room={room} /></div>
+      </footer>
     </section>
   );
+}
+
+function Dealer({ table }: { table: TableView }) {
+  const { cards, total: points } = table.dealer;
+  return (
+    <div role="group" aria-label="Dealer" class="flex flex-col items-center gap-1.5 pt-5">
+      <p class="font-display text-sm tracking-[0.2em] text-white/50">DEALER</p>
+      <div class="flex min-h-14 items-center">
+        {cards.length ? cards.map((card, i) => <span key={i} class={i ? "-ml-4" : ""}><Card card={card} /></span>)
+          : <span class="h-14 w-10 rounded-[5px] border border-dashed border-white/15" />}
+      </div>
+      {points !== null && (
+        <span class="rounded-full bg-black/50 px-2.5 font-display text-lg tabular-nums text-white">
+          {points > 21 ? `${points}, estourou` : points}
+        </span>
+      )}
+      {table.shuffled && (
+        <p role="status" class="rounded-full border border-[#e3c47d]/40 bg-black/40 px-3 py-0.5 text-xs text-[#e3c47d]">Baralho novo embaralhado</p>
+      )}
+    </div>
+  );
+}
+
+function Empty({ room, index, canSit }: { room: RoomClient; index: number; canSit: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const circle = "mx-auto grid size-16 place-items-center rounded-full border-2 border-dashed font-display text-sm leading-tight";
+  if (!canSit) {
+    return <div class={`${circle} border-white/10 text-white/25`}>Cadeira {index + 1}</div>;
+  }
+  return (
+    <button type="button" aria-label={`Sentar na cadeira ${index + 1}`} disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        await attempt(() => room.request("casinoSit", { seat: index }));
+        setBusy(false);
+      }}
+      class={`${circle} flex flex-col border-[#e3c47d]/50 text-[#e3c47d]/80 transition-colors hover:border-[#e3c47d] hover:bg-[#e3c47d]/10 hover:text-[#e3c47d] focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none`}>
+      <span>Cadeira {index + 1}</span>
+      <span class="text-xs text-white/60">Sentar</span>
+    </button>
+  );
+}
+
+function Seat({ room, table, seat, index, nick, mine }: {
+  room: RoomClient; table: TableView; seat: PublicSeat; index: number; nick: string; mine: boolean;
+}) {
+  const playing = table.turn?.seat === index;
+  const side = seat.side;
+  return (
+    <div role="group" aria-label={`Cadeira ${index + 1}: ${nick}`} class="flex flex-col items-center gap-1.5 text-center">
+      <div class="flex flex-col items-center gap-1">
+        {seat.hands.map((hand, h) => {
+          const turn = playing && seat.active === h;
+          return (
+            <div key={h} class={`flex flex-col items-center gap-0.5 rounded-lg p-1 ${turn ? "bg-[#e3c47d]/15 ring-2 ring-[#e3c47d]" : ""}`}>
+              <div class="flex">
+                {hand.cards.map((card, c) => <span key={c} class={c ? "-ml-5" : ""}><Card card={card} /></span>)}
+              </div>
+              <div class="flex items-center gap-1">
+                <span class="rounded-full bg-black/55 px-2 font-display text-base tabular-nums text-white">{total(hand.cards)}</span>
+                {hand.result && (
+                  <span class={`rounded-full px-2 font-display text-sm tracking-wide ${RESULTS[hand.result][1]}`}>
+                    {RESULTS[hand.result][0]}{hand.paid ? ` +${fmt(hand.paid)}` : ""}
+                  </span>
+                )}
+              </div>
+              {seat.hands.length > 1 && <span class="text-[11px] text-white/60 tabular-nums">{fmt(hand.bet)}{hand.doubled ? ", dobrada" : ""}</span>}
+            </div>
+          );
+        })}
+      </div>
+
+      {seat.bet && (
+        <div class="flex flex-wrap justify-center gap-1 text-[11px] tabular-nums">
+          <span class="rounded-full bg-[#1c1c1c] px-2 py-0.5 font-display text-sm text-[#e3c47d] shadow-[0_0_0_2px_rgba(227,196,125,.5)]">
+            {fmt(seat.hands.reduce((sum, hand) => sum + hand.bet, 0) || seat.bet.main)}
+          </span>
+          {seat.bet.pairs > 0 && <span class="rounded-full bg-black/40 px-1.5 py-0.5 text-white/80" title="Perfect Pairs">PP {fmt(seat.bet.pairs)}</span>}
+          {seat.bet.three > 0 && <span class="rounded-full bg-black/40 px-1.5 py-0.5 text-white/80" title="21+3">21+3 {fmt(seat.bet.three)}</span>}
+        </div>
+      )}
+      {side && (side.pairs || side.three) && (
+        <p class="rounded-md bg-[#e3c47d]/15 px-1.5 py-0.5 text-[11px] leading-snug text-[#f1dca8]">
+          {side.pairs && <span class="block">Perfect Pairs: {PAIR_LABEL[side.pairs]}</span>}
+          {side.three && <span class="block">21+3: {THREE_LABEL[side.three]}</span>}
+          <b class="font-display text-sm">+{fmt(side.paid)}</b>
+        </p>
+      )}
+      {!!seat.insurance && <span class="text-[11px] text-white/70">Seguro {fmt(seat.insurance)}</span>}
+
+      <p class={`max-w-full truncate rounded-full px-2.5 py-0.5 text-sm font-medium ${mine ? "bg-[#e3c47d] text-[#1a1408]" : "bg-black/50 text-white"}`}>
+        {nick}
+      </p>
+      {seat.streak >= 2 && <span class="text-xs text-[#f1dca8]">{seat.streak} seguidas 🔥</span>}
+      {mine && (
+        <button type="button" class="text-xs text-white/50 underline-offset-2 hover:text-white hover:underline"
+          onClick={() => attempt(() => room.request("casinoStand", {}))}>
+          Levantar
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A parte de baixo muda com o momento: apostar, jogar a vez, ou só o que está acontecendo. */
+function Dock({ room, table, mine, nick }: { room: RoomClient; table: TableView; mine: number; nick(id: string): string }) {
+  const seat = mine >= 0 ? table.seats[mine]! : null;
+  const open = table.phase === "idle" || table.phase === "settled" || (table.phase === "betting" && !seat?.bet);
+  if (seat && open) return <BetBar room={room} />;
+  const myTurn = seat && ((table.phase === "insurance" && seat.bet && seat.insurance === null) || (table.phase === "playing" && table.turn?.seat === mine));
+  if (myTurn) return <Actions room={room} table={table} mine={mine} />;
+  const turn = table.turn && table.seats[table.turn.seat];
+  const text =
+    table.phase === "betting" ? (seat ? "Aposta feita. A rodada começa quando todos apostarem ou o tempo acabar." : "Apostas abertas para quem está sentado.")
+    : table.phase === "insurance" ? "O dealer mostra um Ás. Esperando quem ainda decide o seguro."
+    : table.phase === "playing" && turn ? `Vez de ${nick(turn.account)}.`
+    : table.phase === "dealer" ? "O dealer está jogando."
+    : "Escolha uma cadeira livre para jogar.";
+  return <p class="text-sm text-muted-foreground">{text}</p>;
 }

@@ -16,6 +16,10 @@ const password = cloud ? crypto.randomUUID() : "3bmp";
 process.env.E2E_ROOM_PASSWORD = password;
 process.env.ADMIN_USERNAME = "ana";
 process.env.E2E_FRESH = "1";
+// Sapato viciado da primeira rodada do Cassino (Ana na cadeira 1, Beto na 2), na ordem de saída:
+// Ana 10♥, Beto 10♣, dealer 9♣, Ana 10♥ (par perfeito, 20), Beto 6♦ (16), dealer 7♦ virada,
+// Beto pede K♠ e estoura, o dealer compra 2♠ e para em 18. Acabou o sapato: o próximo vem embaralhado.
+process.env.CASINO_SHOE = "10♥,10♣,9♣,10♥,6♦,7♦,K♠,2♠";
 const secret = (nick: string) => `senha-de-${nick.toLowerCase()}`;
 // Portas próprias, para o teste rodar mesmo com o `npm run dev` aberto.
 process.env.SFU_PORT = "8791";
@@ -671,6 +675,106 @@ try {
   await ana.getByRole("button", { name: "Fechar a mesa" }).click();
   await table.waitFor({ state: "detached" });
   console.log("  ok  Cassino: a mesa abre no centro pela lista, com aba própria também no celular, e fecha");
+
+  // Uma rodada de verdade: Ana e Beto jogam, Caio só assiste.
+  const tableOf = (page: Page) => page.getByRole("region", { name: "Mesa de blackjack" });
+  const seatOf = (page: Page, n: number, nick: string) => tableOf(page).getByRole("group", { name: `Cadeira ${n}: ${nick}` });
+  const bankOf = (page: Page) => tableOf(page).getByRole("status", { name: "Banca" });
+  const press = (page: Page, name: string) => tableOf(page).getByRole("button", { name, exact: true }).click();
+  for (const page of [ana, beto, caio]) {
+    await page.getByRole("listitem", { name: "Cassino", exact: true }).getByRole("button").click();
+    await tableOf(page).waitFor();
+  }
+  await press(ana, "Sentar na cadeira 1");
+  await seatOf(beto, 1, "Ana").waitFor();
+  assert.equal(await tableOf(ana).getByRole("button", { name: "Sentar na cadeira 2" }).count(), 0, "quem já sentou não senta de novo");
+  await press(beto, "Sentar na cadeira 2");
+  await seatOf(ana, 2, "Beto").waitFor();
+  await press(ana, "Ficha de 100");
+  await tableOf(ana).getByRole("spinbutton", { name: "Perfect Pairs" }).fill("10");
+  if (shots) await ana.screenshot({ path: `${shots}/cassino-16-aposta.png` });
+  await press(ana, "Apostar");
+  await tableOf(beto).getByRole("spinbutton", { name: "Aposta principal" }).fill("50");
+  await press(beto, "Apostar");
+  // As duas cartas de cada um aparecem para todos, inclusive para quem só assiste.
+  for (const page of [ana, beto, caio]) {
+    await seatOf(page, 1, "Ana").getByText("10♥", { exact: true }).nth(1).waitFor();
+    await seatOf(page, 2, "Beto").getByText("6♦", { exact: true }).waitFor();
+  }
+  await seatOf(ana, 1, "Ana").getByText("Perfect Pairs: Par perfeito").waitFor();
+  await seatOf(ana, 1, "Ana").getByText("+260").waitFor();
+  await tableOf(ana).getByRole("button", { name: "Pedir", exact: true }).waitFor();
+  assert.equal(await tableOf(caio).getByRole("button", { name: "Pedir", exact: true }).count(), 0, "Caio não joga");
+  assert.equal(await tableOf(beto).getByRole("button", { name: "Pedir", exact: true }).count(), 0, "não é a vez de Beto");
+  if (shots) await ana.screenshot({ path: `${shots}/cassino-17-vez.png` });
+  console.log("  ok  Cassino: Ana e Beto sentam e apostam, todos veem as cartas e o Perfect Pairs pago, só quem joga vê os botões");
+  await press(ana, "Parar");
+  await press(beto, "Pedir");
+  await seatOf(caio, 2, "Beto").getByText("Estourou").waitFor();
+  await seatOf(caio, 1, "Ana").getByText("Ganhou +200").waitFor();
+  await bankOf(ana).getByText("Saldo: 1.350").waitFor();
+  await bankOf(beto).getByText("Saldo: 950").waitFor();
+  assert.equal(await tableOf(caio).getByRole("button", { name: "Parar", exact: true }).count(), 0, "Caio não joga");
+  await tableOf(caio).getByText("Baralho novo embaralhado").waitFor();
+  if (shots) await caio.screenshot({ path: `${shots}/cassino-18-pagamento.png` });
+  await ana.setViewportSize({ width: 390, height: 800 });
+  const seats = tableOf(ana).getByRole("list", { name: "Cadeiras" });
+  await until("no celular as cadeiras viram uma fileira rolável, sem alargar a página", () => seats.evaluate((el) =>
+    el.scrollWidth > el.clientWidth && document.documentElement.scrollWidth <= innerWidth), (v) => v);
+  await ana.setViewportSize({ width: 1280, height: 800 });
+  console.log("  ok  Cassino: Ana para, Beto estoura, o dealer paga e a banca de cada um mostra o saldo");
+
+  // Banca e ranking: Beto pega emprestado, Ana perdoa a dívida e começa uma nova temporada.
+  const rankingOf = async (page: Page) => {
+    await tableOf(page).getByRole("button", { name: "Ranking", exact: true }).click();
+    return page.getByRole("dialog", { name: "Ranking do Cassino" });
+  };
+  const closeRanking = async (page: Page) => {
+    const dialog = page.getByRole("dialog", { name: "Ranking do Cassino" });
+    await dialog.getByRole("button", { name: "Fechar" }).click();
+    await dialog.waitFor({ state: "detached" });
+  };
+  await press(beto, "Pedir 1.000");
+  await bankOf(beto).getByText("Dívida 1.000").waitFor();
+  await bankOf(beto).getByText("Saldo: 950").waitFor();
+  let ranking = await rankingOf(beto);
+  await ranking.getByRole("list", { name: "Ranking" }).getByRole("listitem").filter({ hasText: "Beto" }).getByText("1 empréstimo").waitFor();
+  assert.equal(await ranking.getByRole("button", { name: "Nova temporada" }).count(), 0, "Beto não tem o poder");
+  assert.equal(await ranking.getByRole("button", { name: /^Perdoar dívida/ }).count(), 0, "Beto não perdoa dívidas");
+  await closeRanking(beto);
+  ranking = await rankingOf(ana);
+  // Os confirm() da Ana já são aceitos pelo ouvinte do começo do teste.
+  const anaRow = ranking.getByRole("list", { name: "Ranking" }).getByRole("listitem").filter({ hasText: "Ana" });
+  await anaRow.getByText("1.350", { exact: true }).waitFor();
+  await anaRow.getByText("👑").waitFor();
+  if (shots) await ana.screenshot({ path: `${shots}/cassino-20-ranking.png` });
+  await ranking.getByRole("button", { name: "Perdoar dívida de Beto" }).click();
+  await bankOf(beto).getByText("Saldo: 1.950").waitFor();
+  await closeRanking(ana);
+  // Os títulos da rodada estão antes na fila do banner: Ana derruba até chegar o perdão.
+  const forgiven = bannerText(beto, "🙏 Ana perdoou a dívida de Beto (1.000)");
+  for (let i = 0; i < 5 && !(await forgiven.isVisible()); i++) {
+    await ana.getByRole("status", { name: "Aviso" }).getByRole("button", { name: "Derrubar" }).click();
+    await forgiven.waitFor({ timeout: 2000 }).catch(() => {});
+  }
+  await forgiven.waitFor();
+  console.log("  ok  Cassino: Beto pega emprestado, o ranking mostra, e Ana perdoa a dívida com anúncio no banner");
+  ranking = await rankingOf(ana);
+  await ranking.getByRole("button", { name: "Nova temporada" }).click();
+  await bankOf(beto).getByText("Saldo: 1.000").waitFor();
+  await anaRow.getByText("1.000", { exact: true }).waitFor();
+  await ranking.getByRole("tab", { name: "Temporadas" }).click();
+  const season1 = ranking.getByRole("list", { name: "Temporadas" }).getByRole("listitem").filter({ hasText: "Temporada 1" });
+  await season1.getByText("Beto (1.950)").waitFor();
+  if (shots) await ana.screenshot({ path: `${shots}/cassino-21-temporadas.png` });
+  await closeRanking(ana);
+  await bankOf(ana).getByText("Saldo: 1.000").waitFor();
+  console.log("  ok  Cassino: nova temporada volta todos a 1.000 e a temporada 1 vai para o histórico");
+  for (const page of [ana, beto]) await tableOf(page).getByRole("button", { name: "Levantar" }).click();
+  for (const page of [ana, beto, caio]) {
+    await page.getByRole("button", { name: "Fechar a mesa" }).click();
+    await tableOf(page).waitFor({ state: "detached" });
+  }
 
   console.log("Cargos e moderação");
   const cardOf = (page: Page, nick: string) => page.getByRole("dialog", { name: `Cartão de ${nick}` });

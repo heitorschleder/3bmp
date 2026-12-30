@@ -89,3 +89,7 @@
   border-block: 5px solid transparent; border-right: 6px solid var(--primary);
 }
 @media (prefers-reduced-motion: reduce) { .app-invite-shake { animation: none; } }
+
+/* Barra do prazo da mesa do Cassino: começa em --from e esvazia até o fim do prazo. */
+@keyframes casino-time { from { transform: scaleX(var(--from, 1)); } to { transform: scaleX(0); } }
+.casino-time { animation: casino-time linear forwards; }
