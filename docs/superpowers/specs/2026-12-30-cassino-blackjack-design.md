@@ -118,6 +118,7 @@ Uma máquina de estados no servidor: `esperando → apostas → distribuição �
 - Só existe "mais rico" quando uma pessoa está sozinha no maior saldo. O mesmo vale para o PASPALHO, sozinho no menor saldo.
 - No lançamento todos têm 1.000, então ninguém tem título ainda.
 - **Empate:** o título fica com quem já o tinha. Se ninguém tinha, continua sem dono.
+- **Todos com o mesmo saldo:** ninguém tem título, nem quem já tinha. Uma pessoa não pode ser ao mesmo tempo o mais rico e o PASPALHO.
 - **Anúncio:** só sai quando o dono do título realmente muda. É conferido ao fim de cada rodada, de cada empréstimo e pagamento, de cada perdão e de cada nova temporada.
 - **Fila de avisos:** o anúncio entra na mesma fila do banner, mas como aviso do sistema. Não conta no limite de tempo entre avisos de ninguém.
 
