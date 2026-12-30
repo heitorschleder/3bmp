@@ -225,6 +225,31 @@ export interface UsageStatus {
   limit: number;
   resets: string;
 }
+/** Carteira do Cassino na temporada atual. `best`: maior prêmio líquido numa mão. */
+export interface Wallet {
+  account: string;
+  chips: number;
+  debt: number;
+  loans: number;
+  best: number;
+}
+
+/** `balance` é fichas menos dívida. `richest` e `paspalho` são ids de conta. */
+export interface Ranking {
+  season: number;
+  rows: (Wallet & { balance: number })[];
+  richest: string | null;
+  paspalho: string | null;
+}
+
+/** Como uma temporada terminou. `ended` é o instante em ms. */
+export interface HallEntry {
+  season: number;
+  ended: number;
+  champion: { account: string; nick: string; balance: number } | null;
+  paspalho: { account: string; nick: string; balance: number } | null;
+}
+
 export type Op = keyof Requests;
 
 export type ClientMessage =
