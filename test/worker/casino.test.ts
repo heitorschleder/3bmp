@@ -41,8 +41,8 @@ describe("Casino", () => {
     expect(chips(again, ids(), "ana")).toBe(1100);
     expect(chips(again, ids(), "beto")).toBe(1000);
     expect(announce).toEqual([
-      "👑 Ana é o mais rico do 3BMP (1.100 fichas)",
-      "🤡 Beto é o novo PASPALHO (1.000)",
+      "👑 Ana é o mais rico do 3BMP (+100 pontos)",
+      "🤡 Beto é o novo PASPALHO (0 pontos)",
     ]);
   });
 
@@ -70,13 +70,13 @@ describe("Casino", () => {
     casino.handle("casinoAct", "ana", { action: "stand" }, 1000);
     const { announce } = casino.handle("casinoAct", "beto", { action: "stand" }, 2000);
     expect(announce.at(-1)).toBe(
-      "🏁 Nova temporada do Cassino! Campeão: Ana (1.100). PASPALHO: Beto (1.000). Todo mundo volta a 1.000.");
+      "🏁 Nova temporada do Cassino! Campeão: Ana (+100). PASPALHO: Beto (0). Todo mundo volta a 1.000.");
     expect(casino.hall()).toMatchObject([{
-      season: 1, champion: { account: "ana", nick: "Ana", balance: 1100 }, paspalho: { account: "beto", balance: 1000 },
+      season: 1, champion: { account: "ana", nick: "Ana", balance: 100 }, paspalho: { account: "beto", balance: 0 },
     }]);
     const ranking = casino.ranking(ids());
     expect(ranking.season).toBe(2);
-    expect(ranking.rows.map((r) => r.balance)).toEqual([1000, 1000]);
+    expect(ranking.rows.map((r) => r.balance)).toEqual([0, 0]);
     expect(ranking.richest).toBeNull();
   });
 
@@ -92,7 +92,7 @@ describe("Casino", () => {
     expect(() => casino.handle("casinoForgive", "ana", { account: "beto" }, 0)).toThrow("Essa pessoa não deve nada");
     expect(casino.handle("casinoForgive", "ana", { account: "caio" }, 0).announce).toEqual([
       "🙏 Ana perdoou a dívida de Caio (1.000)",
-      "👑 Caio é o mais rico do 3BMP (2.000 fichas)",
+      "👑 Caio é o mais rico do 3BMP (+1.000 pontos)",
     ]);
     expect(() => casino.handle("casinoForgive", "ana", { account: "zeca" }, 0)).toThrow("Essa conta não existe mais");
     // Quem gerencia o Cassino não perdoa a própria dívida.
@@ -124,8 +124,8 @@ describe("Casino", () => {
     expect(() => casino.handle("casinoAct", "ana", { action: "hit" }, 50_000)).toThrow("Não é a sua vez");
     expect(casino.view().phase).toBe("settled");
     expect(casino.drain()).toEqual([
-      "👑 Ana é o mais rico do 3BMP (1.100 fichas)",
-      "🤡 Beto é o novo PASPALHO (1.000)",
+      "👑 Ana é o mais rico do 3BMP (+100 pontos)",
+      "🤡 Beto é o novo PASPALHO (0 pontos)",
     ]);
     expect(casino.drain()).toEqual([]);
   });
@@ -136,8 +136,8 @@ describe("Casino", () => {
     casino.handle("casinoAct", "ana", { action: "stand" }, 1000);
     people.splice(2, 1);
     expect(casino.remove("caio", 50_000).announce).toEqual([
-      "👑 Ana é o mais rico do 3BMP (1.100 fichas)",
-      "🤡 Beto é o novo PASPALHO (1.000)",
+      "👑 Ana é o mais rico do 3BMP (+100 pontos)",
+      "🤡 Beto é o novo PASPALHO (0 pontos)",
     ]);
   });
 
@@ -197,8 +197,8 @@ describe("Casino", () => {
     expect(casino.view().turn).toEqual({ seat: 1, hand: 0 });
     expect(casino.drain()).toEqual([]);
     expect(casino.handle("casinoAct", "beto", { action: "stand" }, 3000).announce).toEqual([
-      "👑 Ana é o mais rico do 3BMP (1.100 fichas)",
-      "🤡 Beto é o novo PASPALHO (1.000)",
+      "👑 Ana é o mais rico do 3BMP (+100 pontos)",
+      "🤡 Beto é o novo PASPALHO (0 pontos)",
     ]);
     expect(chips(casino, ids, "ana")).toBe(1100);
   });
@@ -212,7 +212,7 @@ describe("Casino", () => {
     expect(chips(casino, ids(), "ana")).toBe(900);
   });
 
-  it("all-in aposta todas as fichas, arredondadas nos 5, e ignora o que veio no pedido", () => {
+  it("all-in aposta todas as fichas e ignora o que veio no pedido", () => {
     const { casino, ids } = setup({ ana: "Ana" });
     casino.handle("casinoLoan", "ana", {}, 0);
     casino.handle("casinoSit", "ana", { seat: 0 }, 0);

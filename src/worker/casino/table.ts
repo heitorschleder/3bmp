@@ -146,8 +146,6 @@ export class Table {
     if (!isInt(pairs, 0, CASINO.maxSide) || !isInt(three, 0, CASINO.maxSide)) {
       throw new Error(`Aposta lateral até ${CASINO.maxSide}`);
     }
-    // As fichas são de 5, 25, 100 e 500.
-    if (main % 5 || pairs % 5 || three % 5) throw new Error("Aposte em múltiplos de 5");
     bank.debit(account, main + pairs + three);
     if (phase !== "betting") this.openRound(now);
     seat.bet = { main, pairs, three };

@@ -736,8 +736,7 @@ try {
   await tableOf(ana).getByRole("button", { name: "Perfect Pairs", exact: true }).getByText("10", { exact: true }).waitFor();
   if (shots) await ana.screenshot({ path: `${shots}/cassino-16-aposta.png` });
   await press(ana, "Apostar");
-  await press(beto, "Ficha de 25");
-await press(beto, "Ficha de 25");
+  await press(beto, "Ficha de 50");
   // Tarefas longas na página de Ana durante a distribuição: a animação não pode travar o jogo de quem transmite.
   await ana.evaluate(() => {
     const w = window as any;
@@ -801,8 +800,8 @@ await press(beto, "Ficha de 25");
   }));
   assert.ok(backAfter >= 0 && backAfter <= 200, `ao voltar para a aba, a mesa de Ana ainda animava (${backAfter} ms)`);
   console.log("  ok  Cassino: com a aba escondida nada se acumula, e ao voltar a mesa já está parada", backAfter);
-  await bankOf(ana).getByText("Saldo: 1.350").waitFor();
-  await bankOf(beto).getByText("Saldo: 950").waitFor();
+  await bankOf(ana).getByText("Pontos: +350").waitFor();
+  await bankOf(beto).getByText("Pontos: −50").waitFor();
   assert.equal(await tableOf(caio).getByRole("button", { name: "Parar", exact: true }).count(), 0, "Caio não joga");
   await tableOf(caio).getByText("Baralho novo embaralhado").waitFor();
   const slowest = await until("com menos movimento, as cartas de Caio chegam ao fim em menos de 1 s a cada mudança (ms)",
@@ -830,7 +829,7 @@ await press(beto, "Ficha de 25");
   };
   await press(beto, "Pedir 1.000");
   await bankOf(beto).getByText("Dívida 1.000").waitFor();
-  await bankOf(beto).getByText("Saldo: 950").waitFor();
+  await bankOf(beto).getByText("Pontos: −50").waitFor();
   let ranking = await rankingOf(beto);
   await ranking.getByRole("list", { name: "Ranking" }).getByRole("listitem").filter({ hasText: "Beto" }).getByText("1 empréstimo").waitFor();
   assert.equal(await ranking.getByRole("button", { name: "Nova temporada" }).count(), 0, "Beto não tem o poder");
@@ -839,12 +838,12 @@ await press(beto, "Ficha de 25");
   ranking = await rankingOf(ana);
   // Os confirm() da Ana já são aceitos pelo ouvinte do começo do teste.
   const anaRow = ranking.getByRole("list", { name: "Ranking" }).getByRole("listitem").filter({ hasText: "Ana" });
-  await anaRow.getByText("1.350", { exact: true }).waitFor();
+  await anaRow.getByText("+350", { exact: true }).waitFor();
   await anaRow.getByText("👑").waitFor();
   await ranking.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   if (shots) await ana.screenshot({ path: `${shots}/cassino-20-ranking.png` });
   await ranking.getByRole("button", { name: "Perdoar dívida de Beto" }).click();
-  await bankOf(beto).getByText("Saldo: 1.950").waitFor();
+  await bankOf(beto).getByText("Pontos: +950").waitFor();
   await closeRanking(ana);
   // Os títulos da rodada estão antes na fila do banner: Ana derruba até chegar o perdão.
   const forgiven = bannerText(beto, "🙏 Ana perdoou a dívida de Beto (1.000)");
@@ -856,16 +855,16 @@ await press(beto, "Ficha de 25");
   console.log("  ok  Cassino: Beto pega emprestado, o ranking mostra, e Ana perdoa a dívida com anúncio no banner");
   ranking = await rankingOf(ana);
   await ranking.getByRole("button", { name: "Nova temporada" }).click();
-  await bankOf(beto).getByText("Saldo: 1.000").waitFor();
-  await anaRow.getByText("1.000", { exact: true }).waitFor();
+  await bankOf(beto).getByText("Pontos: 0").waitFor();
+  await anaRow.getByText("0", { exact: true }).waitFor();
   await ranking.getByRole("tab", { name: "Temporadas" }).click();
   const season1 = ranking.getByRole("list", { name: "Temporadas" }).getByRole("listitem").filter({ hasText: "Temporada 1" });
   const podium = season1.getByRole("list", { name: "Os 3 primeiros" }).getByRole("listitem");
-await podium.first().filter({ hasText: "Beto" }).getByText("1.950").waitFor();
+await podium.first().filter({ hasText: "Beto" }).getByText("+950").waitFor();
 assert.equal(await podium.count(), 3, "os 3 primeiros da temporada");
   if (shots) await ana.screenshot({ path: `${shots}/cassino-21-temporadas.png` });
   await closeRanking(ana);
-  await bankOf(ana).getByText("Saldo: 1.000").waitFor();
+  await bankOf(ana).getByText("Pontos: 0").waitFor();
   console.log("  ok  Cassino: nova temporada volta todos a 1.000 e a temporada 1 vai para o histórico");
   // O poder é conferido no servidor, não só escondendo os botões: Beto pede direto pelo WebSocket.
   const refusal = (page: Page, op: string, args: object) => page.evaluate(([op, args]) => new Promise<string>((done) => {

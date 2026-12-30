@@ -5,9 +5,11 @@ import { fmt } from "./Bank";
 
 export type Spot = "main" | "pairs" | "three";
 
-/** Cor de cada ficha, como num cassino: 5 vermelha, 25 verde, 100 preta, 500 roxa, 1000 laranja. */
-export const CHIP_COLOR: Record<number, string> = { 5: "#b8322a", 25: "#1f7a4d", 100: "#1c1c1c", 500: "#5b2d86", 1000: "#d1701c" };
-const CHIP_TEXT: Record<number, string> = { 5: "#fff", 25: "#fff", 100: "#e3c47d", 500: "#fff", 1000: "#fff" };
+/** Cor de cada ficha, como num cassino: 1 branca, 5 vermelha, 25 verde, 50 azul, 100 preta, 500 roxa, 1000 laranja. */
+export const CHIP_COLOR: Record<number, string> = {
+  1: "#e9e4d8", 5: "#b8322a", 25: "#1f7a4d", 50: "#2456a6", 100: "#1c1c1c", 500: "#5b2d86", 1000: "#d1701c",
+};
+const CHIP_TEXT: Record<number, string> = { 1: "#1a1408", 5: "#fff", 25: "#fff", 50: "#fff", 100: "#e3c47d", 500: "#fff", 1000: "#fff" };
 
 const DESC = [...CASINO.chips].sort((a, b) => b - a);
 
@@ -29,8 +31,7 @@ export function chipsOf(amount: number): number[] {
 
 /**
  * As fichas da banca, por valor. Como o caixa troca: cada valor deixa uma ficha dele em trocados,
- * então quem tem 1.000 recebe 500, 4×100, 3×25 e 5×5 (e não uma ficha só de 1.000).
- * O que não fecha 5 fica de fora.
+ * então quem tem 1.000 recebe 500, 4×100, 50, 25, 4×5 e 5×1 (e não uma ficha só de 1.000).
  */
 export function rackOf(chips: number): Record<number, number> {
   const rack: Record<number, number> = {};
@@ -76,7 +77,7 @@ export function takeChip(spot: Spot) {
 export function Disc({ value, size, class: extra = "", style }: { value: number; size: number; class?: string; style?: Record<string, string> }) {
   return (
     <span aria-hidden class={`block rounded-full border-[3px] border-dashed border-white/75 shadow-[0_2px_0_rgba(0,0,0,.7),inset_0_0_0_2px_rgba(0,0,0,.25)] ${extra}`}
-      style={{ width: `${size}px`, height: `${size}px`, background: CHIP_COLOR[value], ...style }} />
+      style={{ width: `${size}px`, height: `${size}px`, background: CHIP_COLOR[value], ...(value === 1 ? { borderColor: "#2456a6" } : {}), ...style }} />
   );
 }
 

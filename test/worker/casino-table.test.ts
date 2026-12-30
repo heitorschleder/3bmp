@@ -417,6 +417,15 @@ describe("ações fora da hora", () => {
     expect(() => table.act(bank, "caio", "hit", 0)).toThrow("Não é a sua vez");
   });
 
+  it("com a ficha de 1, qualquer valor inteiro vale", () => {
+    const table = rigged("10♠,10♥,9♦,9♣");
+    const { bank, of } = fakeBank();
+    table.sit("ana", 0);
+    table.bet(bank, "ana", 12, 7, 33, 0);
+    expect(table.view().seats[0]!.bet).toEqual({ main: 12, pairs: 7, three: 33 });
+    expect(of("ana")).toBe(-52);
+  });
+
   it("limites de aposta", () => {
     const table = rigged("10♠,10♥,9♦,9♣");
     const { bank, of } = fakeBank();
@@ -427,10 +436,6 @@ describe("ações fora da hora", () => {
     expect(() => table.bet(bank, "ana", 10.5, 0, 0, 0)).toThrow("Aposta entre 10 e 2000");
     expect(() => table.bet(bank, "ana", 100, 251, 0, 0)).toThrow("Aposta lateral até 250");
     expect(() => table.bet(bank, "ana", 100, 0, -1, 0)).toThrow("Aposta lateral até 250");
-    // As fichas são de 5, 25, 100, 500 e 1000: toda aposta é múltipla de 5.
-    expect(() => table.bet(bank, "ana", 12, 0, 0, 0)).toThrow("Aposte em múltiplos de 5");
-    expect(() => table.bet(bank, "ana", 100, 7, 0, 0)).toThrow("Aposte em múltiplos de 5");
-    expect(() => table.bet(bank, "ana", 100, 0, 33, 0)).toThrow("Aposte em múltiplos de 5");
     expect(of("ana")).toBe(0);
     expect(table.view().phase).toBe("idle");
   });

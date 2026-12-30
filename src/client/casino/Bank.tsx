@@ -8,6 +8,9 @@ import { useRolling } from "./motion";
 /** Números como no Brasil (1.350), com o sinal de menos de verdade (−3.000). */
 export const fmt = (n: number) => n.toLocaleString("pt-BR").replace("-", "−");
 
+/** Pontos com sinal: +350, 0, −50. */
+export const pts = (n: number) => (n > 0 ? `+${fmt(n)}` : fmt(n));
+
 /** Roda um pedido da mesa e mostra o erro do servidor, se houver. */
 export async function attempt(what: () => Promise<unknown>) {
   try {
@@ -23,19 +26,19 @@ export async function attempt(what: () => Promise<unknown>) {
 export function walletOf(room: RoomClient) {
   const me = room.me.value;
   const row = room.ranking.value?.rows.find((r) => r.account === me);
-  return row ?? { account: me, chips: CASINO.start, debt: 0, loans: 0, best: 0, lastLoan: 0, balance: CASINO.start };
+  return row ?? { account: me, chips: CASINO.start, debt: 0, loans: 0, best: 0, lastLoan: 0, balance: 0 };
 }
 
 /** O mesmo dia do servidor: horário de Brasília (UTC−3). */
 const day = (ms: number) => Math.floor((ms - 3 * 3_600_000) / 86_400_000);
 
-/** Banca: fichas, dívida e saldo, com empréstimo e pagamento de 1.000 em 1.000. */
+/** Banca: pontos, fichas e dívida, com empréstimo e pagamento de 1.000 em 1.000. */
 export function Bank({ room }: { room: RoomClient }) {
   const wallet = walletOf(room);
   const [busy, setBusy] = useState(false);
   // Fichas e saldo rolam como contador quando mudam.
   const chips = useRolling<HTMLElement>(wallet.chips, fmt);
-  const balance = useRolling<HTMLSpanElement>(wallet.balance, fmt);
+  const balance = useRolling<HTMLSpanElement>(wallet.balance, pts);
   const run = async (what: () => Promise<unknown>) => {
     setBusy(true);
     await attempt(what);
@@ -47,7 +50,7 @@ export function Bank({ room }: { room: RoomClient }) {
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
       <div role="status" aria-label="Banca" class="flex items-baseline gap-3 tabular-nums">
         <span class={`font-display text-2xl font-semibold tracking-wide ${wallet.balance < 0 ? "text-[#e0796f]" : "text-[#e3c47d]"}`}>
-          Saldo: <span ref={balance} />
+          Pontos: <span ref={balance} />
         </span>
         <span class="text-xs text-muted-foreground">Fichas <b ref={chips} class="font-display text-base font-semibold text-foreground" /></span>
         {wallet.debt > 0 && (

@@ -57,6 +57,22 @@ export class Wallets {
     // Os 3 primeiros e os 3 últimos de cada temporada, em JSON.
     addColumn(sql, "casino_hall", "top", "TEXT");
     addColumn(sql, "casino_hall", "bottom", "TEXT");
+    this.toPoints();
+  }
+
+  /**
+   * Os pontos contam só o que foi ganho: fichas menos dívida menos as 1.000 do começo.
+   * O hall gravado antes disso guardava fichas menos dívida: desconta as 1.000 uma vez só.
+   */
+  private toPoints() {
+    if (this.sql.exec(`SELECT 1 FROM casino_meta WHERE key = 'points'`).toArray().length) return;
+    const shift = (list: string | null) => list === null ? null
+      : JSON.stringify((JSON.parse(list) as { balance: number }[]).map((p) => ({ ...p, balance: p.balance - CASINO.start })));
+    for (const row of this.sql.exec<HallRow>(`SELECT * FROM casino_hall`).toArray()) {
+      this.sql.exec(`UPDATE casino_hall SET champion_balance = champion_balance - ?, paspalho_balance = paspalho_balance - ?,
+          top = ?, bottom = ? WHERE season = ?`, CASINO.start, CASINO.start, shift(row.top), shift(row.bottom), row.season);
+    }
+    this.sql.exec(`INSERT INTO casino_meta (key, value) VALUES ('points', 1)`);
   }
 
   season(): number {
@@ -202,7 +218,8 @@ export class Wallets {
       .toArray().map((w) => [w.account, w]));
     return accounts
       .map((account) => stored.get(account) ?? newWallet(account))
-      .map((w) => ({ ...w, balance: w.chips - w.debt }))
+      // Pontos: só o que foi ganho, sem as fichas do começo e sem o que foi emprestado.
+      .map((w) => ({ ...w, balance: w.chips - w.debt - CASINO.start }))
       .sort((a, b) => b.balance - a.balance);
   }
 

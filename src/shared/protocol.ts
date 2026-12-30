@@ -255,7 +255,7 @@ export interface Wallet {
   lastLoan: number;
 }
 
-/** `balance` é fichas menos dívida. `richest` e `paspalho` são ids de conta. */
+/** `balance` são os pontos: fichas menos dívida menos as fichas do começo. `richest` e `paspalho` são ids de conta. */
 export interface Ranking {
   season: number;
   rows: (Wallet & { balance: number })[];

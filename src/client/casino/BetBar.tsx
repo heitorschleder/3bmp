@@ -12,7 +12,9 @@ import { tossChip } from "./motion";
 interface Bet { main: number; pairs: number; three: number }
 
 const SPOTS: Spot[] = ["main", "pairs", "three"];
-const CHIP_TEXT: Record<number, string> = { 5: "text-white", 25: "text-white", 100: "text-[#e3c47d]", 500: "text-white", 1000: "text-white text-sm" };
+const CHIP_TEXT: Record<number, string> = {
+  1: "text-[#1a1408]", 5: "text-white", 25: "text-white", 50: "text-white", 100: "text-[#e3c47d]", 500: "text-white", 1000: "text-white text-sm",
+};
 
 /** A última aposta feita neste navegador, para "Repetir aposta". */
 function lastBet(): Bet | null {
@@ -104,8 +106,8 @@ export function BetBar({ room }: { room: RoomClient }) {
     window.addEventListener("pointercancel", end);
   };
 
-  // All-in: todas as fichas na principal, mesmo acima do limite da mesa (arredonda para baixo nos 5).
-  const all = Math.floor(chips / 5) * 5;
+  // All-in: todas as fichas na principal, mesmo acima do limite da mesa.
+  const all = chips;
   const allIn = async () => {
     if (!confirm(`All-in: apostar todas as suas ${fmt(all)} fichas nesta rodada?`)) return;
     setBusy(true);
@@ -127,7 +129,7 @@ export function BetBar({ room }: { room: RoomClient }) {
       e.preventDefault();
       void place(amounts);
     }}>
-      <div class="flex items-end gap-2" role="group" aria-label="Fichas">
+      <div class="flex flex-wrap items-end gap-1.5 sm:gap-2" role="group" aria-label="Fichas">
         {CASINO.chips.map((d) => {
           const n = Math.max(0, left(d));
           return (

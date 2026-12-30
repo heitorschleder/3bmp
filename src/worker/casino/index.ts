@@ -14,6 +14,8 @@ type Person = Pick<Account, "id" | "nick">;
 
 // Números como no Brasil (1.100), com o sinal de menos de verdade (−3.000).
 const fmt = (n: number) => n.toLocaleString("pt-BR").replace("-", "−");
+// Pontos com sinal: +350, 0, −50.
+const pts = (n: number) => (n > 0 ? `+${fmt(n)}` : fmt(n));
 
 /**
  * Toda mudança grava a mesa em `casino_state` antes de responder: a sala hiberna e
@@ -69,9 +71,9 @@ export class Casino {
       case "casinoStand": return this.change(now, () => this.table.stand(account));
       case "casinoBet":
         return this.change(now, () => {
-          // All-in: todas as fichas na principal, arredondadas para baixo nos 5 da menor ficha.
+          // All-in: todas as fichas na principal.
           if (a.allIn === true) {
-            const all = Math.floor(this.wallets.get(account).chips / 5) * 5;
+            const all = this.wallets.get(account).chips;
             return this.table.bet(this.bank, account, all, 0, 0, now, true);
           }
           return this.table.bet(this.bank, account, a.main as number, a.pairs as number, a.three as number, now);
@@ -200,10 +202,10 @@ export class Casino {
     for (const kind of result.changed) {
       const account = result[kind];
       if (account === null) continue;
-      const balance = fmt(balances.get(account)!);
+      const points = pts(balances.get(account)!);
       this.out.push(kind === "richest"
-        ? `👑 ${this.nick(account)} é o mais rico do 3BMP (${balance} fichas)`
-        : `🤡 ${this.nick(account)} é o novo PASPALHO (${balance})`);
+        ? `👑 ${this.nick(account)} é o mais rico do 3BMP (${points} pontos)`
+        : `🤡 ${this.nick(account)} é o novo PASPALHO (${points} pontos)`);
     }
   }
 
@@ -212,8 +214,8 @@ export class Casino {
     const entry = this.wallets.newSeason(new Map(people.map((p) => [p.id, p.nick])), people.map((p) => p.id));
     this.sql.exec(`DELETE FROM casino_meta WHERE key = 'pending_season'`);
     const parts = ["🏁 Nova temporada do Cassino!"];
-    if (entry.champion) parts.push(`Campeão: ${entry.champion.nick} (${fmt(entry.champion.balance)}).`);
-    if (entry.paspalho) parts.push(`PASPALHO: ${entry.paspalho.nick} (${fmt(entry.paspalho.balance)}).`);
+    if (entry.champion) parts.push(`Campeão: ${entry.champion.nick} (${pts(entry.champion.balance)}).`);
+    if (entry.paspalho) parts.push(`PASPALHO: ${entry.paspalho.nick} (${pts(entry.paspalho.balance)}).`);
     parts.push(`Todo mundo volta a ${fmt(CASINO.start)}.`);
     this.out.push(parts.join(" "));
     this.titles();

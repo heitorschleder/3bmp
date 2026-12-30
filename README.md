@@ -109,9 +109,9 @@ A rodada começa quando alguém sentado aposta, e os outros têm 15 s para apost
 
 ### Regras e pagamentos
 
-Seis baralhos, reembaralhados quando passam de ~75%. O dealer para em todo 17, inclusive o mole, e com Ás ou 10 à mostra confere o blackjack antes da vez dos jogadores. Na vez dele, o dealer vira a carta escondida e puxa uma carta de cada vez. Blackjack paga 3 para 2, vitória 1 para 1 e empate devolve a aposta inteira. Dá para dobrar em quaisquer duas cartas (inclusive depois de dividir) e dividir pares até 4 mãos; 10, J, Q e K contam como iguais, e Ases divididos recebem uma carta só. O seguro, contra Ás do dealer, custa metade da aposta e paga 2 para 1. Não há desistência (surrender).
+Oito baralhos, reembaralhados quando passam de ~75%. O dealer para em todo 17, inclusive o mole, e com Ás ou 10 à mostra confere o blackjack antes da vez dos jogadores. Na vez dele, o dealer vira a carta escondida e puxa uma carta de cada vez. Blackjack paga 3 para 2, vitória 1 para 1 e empate devolve a aposta inteira. Dá para dobrar em quaisquer duas cartas (inclusive depois de dividir) e dividir pares até 4 mãos; 10, J, Q e K contam como iguais, e Ases divididos recebem uma carta só. O seguro, contra Ás do dealer, custa metade da aposta e paga 2 para 1. Não há desistência (surrender).
 
-A aposta principal vai de 10 a 2.000, em múltiplos de 5 (as fichas são de 5, 25, 100, 500 e 1.000). O botão **All-in** põe todas as suas fichas na principal, mesmo passando de 2.000. Há também duas laterais opcionais de até 250 cada, pagas logo depois da distribuição:
+A aposta principal vai de 10 a 2.000 (as fichas são de 1, 5, 25, 50, 100, 500 e 1.000). O botão **All-in** põe todas as suas fichas na principal, mesmo passando de 2.000. Há também duas laterais opcionais de até 250 cada, pagas logo depois da distribuição:
 
 | 21+3 (suas duas cartas e a aberta do dealer) | Paga | Perfect Pairs (suas duas primeiras cartas) | Paga |
 |---|---|---|---|
@@ -123,17 +123,17 @@ A aposta principal vai de 10 a 2.000, em múltiplos de 5 (as fichas são de 5, 2
 
 O Perfect Pairs pede o mesmo símbolo: K com Q não é par. Na sequência, o Ás vale na ponta baixa (A-2-3) ou na alta (Q-K-A).
 
-Para apostar, arraste as fichas da barra até os campos acima das suas cartas: o do meio é a aposta principal, o da esquerda o Perfect Pairs e o da direita o 21+3. Clicar numa ficha também funciona: ela vai para o campo escolhido. O botão direito num campo tira a última ficha posta. As fichas da barra são as da sua banca, trocadas como no caixa (quem tem 1.000 recebe 500, 4×100, 3×25 e 5×5), e cada ficha apostada sai da pilha. Na mesa, cada aposta aparece como uma pilha com a cor de cada ficha: 5 vermelha, 25 verde, 100 preta, 500 roxa e 1.000 laranja.
+Para apostar, arraste as fichas da barra até os campos acima das suas cartas: o do meio é a aposta principal, o da esquerda o Perfect Pairs e o da direita o 21+3. Clicar numa ficha também funciona: ela vai para o campo escolhido. O botão direito num campo tira a última ficha posta. As fichas da barra são as da sua banca, trocadas como no caixa (quem tem 1.000 recebe 500, 4×100, 50, 25, 4×5 e 5×1), e cada ficha apostada sai da pilha. Na mesa, cada aposta aparece como uma pilha com a cor de cada ficha: 1 branca, 5 vermelha, 25 verde, 50 azul, 100 preta, 500 roxa e 1.000 laranja.
 
 ### Fichas, ranking e temporadas
 
-Não há dinheiro de verdade. Todo mundo começa com **1.000** fichas, e no alto da mesa, ao lado do saldo, dá para pedir um empréstimo de 1.000 (um por dia, no horário de Brasília), pagar 1.000 da dívida ou quitar a dívida toda de uma vez. **Saldo = fichas − dívida**, e pode ficar negativo.
+Não há dinheiro de verdade. Todo mundo começa com **1.000** fichas, e no alto da mesa, ao lado dos pontos, dá para pedir um empréstimo de 1.000 (um por dia, no horário de Brasília), pagar 1.000 da dívida ou quitar a dívida toda de uma vez. Os **pontos** contam só o que foi ganho: **pontos = fichas − dívida − 1.000 do começo**. Todo mundo começa com 0, e dá para ficar negativo.
 
-O **Ranking** ordena todas as contas pelo saldo, com o número de empréstimos e o maior prêmio numa mão. Quem está sozinho no topo é o mais rico (👑) e quem está sozinho no fim é o **PASPALHO** (🤡). Num empate, o título fica com quem já o tinha (sem dono antes, continua sem dono); com todos no mesmo saldo, ninguém tem título. Quando um desses títulos muda de dono, o banner da sala anuncia, com a trombeta.
+O **Ranking** ordena todas as contas pelos pontos, com o número de empréstimos e o maior prêmio numa mão. Quem está sozinho no topo é o mais rico (👑) e quem está sozinho no fim é o **PASPALHO** (🤡). Num empate, o título fica com quem já o tinha (sem dono antes, continua sem dono); com todos nos mesmos pontos, ninguém tem título. Quando um desses títulos muda de dono, o banner da sala anuncia, com a trombeta.
 
 Uma **Nova temporada** volta todos a 1.000 fichas, sem dívida e sem empréstimos (com rodada em andamento, vale ao fim dela). Os 3 primeiros e os 3 últimos da temporada que sai ficam guardados na aba **Temporadas** do Ranking. Começar uma temporada e **perdoar a dívida** de alguém (ela vai a zero, as fichas continuam) exigem o poder **Gerenciar cassino**. Ninguém ajusta as fichas de ninguém na mão.
 
-As cartas e o saldo são decididos no servidor: a carta virada do dealer e a ordem do baralho não chegam ao navegador antes da hora.
+As cartas e as fichas são decididas no servidor: a carta virada do dealer e a ordem do baralho não chegam ao navegador antes da hora.
 
 ## App para Windows
 

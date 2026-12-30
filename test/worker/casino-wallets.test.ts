@@ -63,9 +63,9 @@ describe("começo, débito e crédito", () => {
 });
 
 describe("empréstimo, pagamento e perdão", () => {
-  it("empresta 1.000 sem mudar o saldo", () => {
+  it("empresta 1.000 sem mudar os pontos", () => {
     expect(wallets.loan("ana", DAY)).toEqual({ account: "ana", chips: 2000, debt: 1000, loans: 1, best: 0, lastLoan: DAY });
-    expect(wallets.ranking(["ana"]).rows[0]!.balance).toBe(1000);
+    expect(wallets.ranking(["ana"]).rows[0]!.balance).toBe(0);
   });
 
   it("paga 1.000 da dívida", () => {
@@ -119,8 +119,8 @@ describe("ranking", () => {
     wallets.debit("caio", 1500);
     const ranking = wallets.ranking(ALL);
     expect(ranking.season).toBe(1);
-    expect(ranking.rows.map((r) => [r.account, r.balance])).toEqual([["beto", 1500], ["ana", 1000], ["caio", -500]]);
-    expect(ranking.rows[1]).toEqual({ ...fresh("ana"), balance: 1000 });
+    expect(ranking.rows.map((r) => [r.account, r.balance])).toEqual([["beto", 500], ["ana", 0], ["caio", -1500]]);
+    expect(ranking.rows[1]).toEqual({ ...fresh("ana"), balance: 0 });
     // Os títulos só mudam em titles(): o ranking lê o que está gravado.
     expect(ranking).toMatchObject({ richest: null, paspalho: null });
     expect(sql.exec(`SELECT * FROM casino_wallets WHERE account = 'ana'`).toArray()).toEqual([]);
@@ -193,13 +193,13 @@ describe("temporadas", () => {
     const entry = wallets.newSeason(NICKS, ALL);
     expect(entry).toEqual({
       season: 1, ended: expect.any(Number),
-      champion: { account: "ana", nick: "Ana", balance: 1500 },
-      paspalho: { account: "caio", nick: "Caio", balance: -500 },
+      champion: { account: "ana", nick: "Ana", balance: 500 },
+      paspalho: { account: "caio", nick: "Caio", balance: -1500 },
       // Com 3 contas, todas cabem nos 3 primeiros: os últimos não repetem ninguém.
       top: [
-        { account: "ana", nick: "Ana", balance: 1500 },
-        { account: "beto", nick: "Beto", balance: 1000 },
-        { account: "caio", nick: "Caio", balance: -500 },
+        { account: "ana", nick: "Ana", balance: 500 },
+        { account: "beto", nick: "Beto", balance: 0 },
+        { account: "caio", nick: "Caio", balance: -1500 },
       ],
       bottom: [],
     });
@@ -235,6 +235,19 @@ describe("banco de antes", () => {
     expect(w.get("ana")).toEqual({ account: "ana", chips: 700, debt: 1000, loans: 1, best: 50, lastLoan: 0 });
     expect(w.loan("ana", DAY)).toMatchObject({ chips: 1700, lastLoan: DAY });
     new Wallets(old);
+  });
+
+  it("o hall antigo guardava fichas menos dívida: passa a pontos uma vez só", () => {
+    const old = memorySql();
+    old.exec(`CREATE TABLE casino_hall (season INTEGER PRIMARY KEY, ended INTEGER NOT NULL, champion TEXT, champion_nick TEXT,
+        champion_balance INTEGER, paspalho TEXT, paspalho_nick TEXT, paspalho_balance INTEGER, top TEXT, bottom TEXT);
+      INSERT INTO casino_hall VALUES (1, 0, 'ana', 'Ana', 1500, 'caio', 'Caio', 200, NULL, NULL);
+      INSERT INTO casino_hall VALUES (2, 0, 'beto', 'Beto', 1950, 'duda', 'Duda', 1000,
+        '[{"account":"beto","nick":"Beto","balance":1950}]', '[{"account":"duda","nick":"Duda","balance":1000}]');`);
+    new Wallets(old);
+    const hall = new Wallets(old).hall();
+    expect(hall[1]).toMatchObject({ champion: { balance: 500 }, paspalho: { balance: -800 }, top: [{ balance: 500 }] });
+    expect(hall[0]).toMatchObject({ champion: { balance: 950 }, top: [{ balance: 950 }], bottom: [{ balance: 0 }] });
   });
 });
 

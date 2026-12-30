@@ -6,7 +6,7 @@ import { CASINO } from "../../shared/blackjack";
 import { POWERS, may } from "../../shared/powers";
 import type { HallEntry } from "../../shared/protocol";
 import type { RoomClient } from "../room";
-import { attempt, fmt } from "./Bank";
+import { attempt, fmt, pts } from "./Bank";
 
 const plural = (n: number, one: string, many: string) => `${fmt(n)} ${n === 1 ? one : many}`;
 const day = (ms: number) => new Date(ms).toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric" });
@@ -49,7 +49,7 @@ export function Ranking({ room }: { room: RoomClient }) {
       <DialogContent className="grid max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] sm:max-w-xl">
         <DialogHeader>
           <DialogTitle className="font-display text-2xl tracking-wide">Ranking do Cassino</DialogTitle>
-          <DialogDescription>Temporada {ranking?.season ?? 1}. Saldo é fichas menos dívida.</DialogDescription>
+          <DialogDescription>Temporada {ranking?.season ?? 1}. Os pontos contam só o que foi ganho: fichas menos dívida menos as 1.000 do começo.</DialogDescription>
         </DialogHeader>
         <div role="tablist" aria-label="O que ver no ranking" class="flex gap-1 border-b">
           <RankTab selected={tab === "ranking"} onSelect={() => setTab("ranking")}>Ranking</RankTab>
@@ -82,7 +82,7 @@ export function Ranking({ room }: { room: RoomClient }) {
                         </Button>
                       )}
                     </div>
-                    <span class={`font-display text-xl font-semibold tabular-nums ${row.balance < 0 ? "text-[#e0796f]" : "text-foreground"}`}>{fmt(row.balance)}</span>
+                    <span class={`font-display text-xl font-semibold tabular-nums ${row.balance < 0 ? "text-[#e0796f]" : "text-foreground"}`}>{pts(row.balance)}</span>
                   </li>
                 );
               })}
@@ -132,7 +132,7 @@ function Podium({ title, people, marks }: { title: string; people: HallEntry["to
           <li key={p.account} class="flex items-baseline gap-2 text-sm">
             <span class="w-5 text-center">{marks[i]}</span>
             <span class="min-w-0 flex-1 truncate">{p.nick}</span>
-            <span class={`font-display tabular-nums ${p.balance < 0 ? "text-[#e0796f]" : ""}`}>{fmt(p.balance)}</span>
+            <span class={`font-display tabular-nums ${p.balance < 0 ? "text-[#e0796f]" : ""}`}>{pts(p.balance)}</span>
           </li>
         ))}
       </ol>
