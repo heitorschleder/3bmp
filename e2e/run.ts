@@ -702,7 +702,7 @@ try {
     await seatOf(page, 2, "Beto").getByText("6♦", { exact: true }).waitFor();
   }
   await seatOf(ana, 1, "Ana").getByText("Perfect Pairs: Par perfeito").waitFor();
-  await seatOf(ana, 1, "Ana").getByText("+260").waitFor();
+  await seatOf(ana, 1, "Ana").getByText("+250").waitFor();
   await tableOf(ana).getByRole("button", { name: "Pedir", exact: true }).waitFor();
   assert.equal(await tableOf(caio).getByRole("button", { name: "Pedir", exact: true }).count(), 0, "Caio não joga");
   assert.equal(await tableOf(beto).getByRole("button", { name: "Pedir", exact: true }).count(), 0, "não é a vez de Beto");
@@ -711,7 +711,7 @@ try {
   await press(ana, "Parar");
   await press(beto, "Pedir");
   await seatOf(caio, 2, "Beto").getByText("Estourou").waitFor();
-  await seatOf(caio, 1, "Ana").getByText("Ganhou +200").waitFor();
+  await seatOf(caio, 1, "Ana").getByText("Ganhou +100").waitFor();
   await bankOf(ana).getByText("Saldo: 1.350").waitFor();
   await bankOf(beto).getByText("Saldo: 950").waitFor();
   assert.equal(await tableOf(caio).getByRole("button", { name: "Parar", exact: true }).count(), 0, "Caio não joga");
@@ -747,6 +747,7 @@ try {
   const anaRow = ranking.getByRole("list", { name: "Ranking" }).getByRole("listitem").filter({ hasText: "Ana" });
   await anaRow.getByText("1.350", { exact: true }).waitFor();
   await anaRow.getByText("👑").waitFor();
+  await ranking.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   if (shots) await ana.screenshot({ path: `${shots}/cassino-20-ranking.png` });
   await ranking.getByRole("button", { name: "Perdoar dívida de Beto" }).click();
   await bankOf(beto).getByText("Saldo: 1.950").waitFor();

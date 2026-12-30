@@ -47,7 +47,7 @@ export function Bank({ room }: { room: RoomClient }) {
       </div>
       <div class="flex gap-1.5">
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => run("casinoLoan")}>Pedir {fmt(CASINO.loan)}</Button>
-        <Button size="sm" variant="ghost" disabled={busy || wallet.debt === 0} onClick={() => run("casinoRepay")}>Pagar {fmt(CASINO.loan)}</Button>
+        <Button size="sm" variant="ghost" disabled={busy || wallet.debt === 0 || wallet.chips < CASINO.loan} onClick={() => run("casinoRepay")}>Pagar {fmt(CASINO.loan)}</Button>
       </div>
     </div>
   );

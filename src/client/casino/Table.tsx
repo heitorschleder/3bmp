@@ -139,11 +139,15 @@ function Seat({ room, table, seat, index, nick, mine }: {
 }) {
   const playing = table.turn?.seat === index;
   const side = seat.side;
+  // Lucro das laterais: o que voltou menos o que foi apostado nas duas.
+  const sideNet = side && seat.bet ? side.paid - seat.bet.pairs - seat.bet.three : 0;
   return (
     <div role="group" aria-label={`Cadeira ${index + 1}: ${nick}`} class="flex flex-col items-center gap-1.5 text-center">
       <div class="flex flex-col items-center gap-1">
         {seat.hands.map((hand, h) => {
           const turn = playing && seat.active === h;
+          // `paid` é o que voltou (aposta mais prêmio): o selo mostra só o lucro. `bet` já inclui a dobra.
+          const profit = (hand.paid ?? 0) - hand.bet;
           return (
             <div key={h} class={`flex flex-col items-center gap-0.5 rounded-lg p-1 ${turn ? "bg-[#e3c47d]/15 ring-2 ring-[#e3c47d]" : ""}`}>
               <div class="flex">
@@ -152,8 +156,8 @@ function Seat({ room, table, seat, index, nick, mine }: {
               <div class="flex items-center gap-1">
                 <span class="rounded-full bg-black/55 px-2 font-display text-base tabular-nums text-white">{total(hand.cards)}</span>
                 {hand.result && (
-                  <span class={`rounded-full px-2 font-display text-sm tracking-wide ${RESULTS[hand.result][1]}`}>
-                    {RESULTS[hand.result][0]}{hand.paid ? ` +${fmt(hand.paid)}` : ""}
+                  <span class={`whitespace-nowrap rounded-full px-2 font-display text-sm tracking-wide ${RESULTS[hand.result][1]}`}>
+                    {RESULTS[hand.result][0]}{profit > 0 ? ` +${fmt(profit)}` : ""}
                   </span>
                 )}
               </div>
@@ -176,7 +180,7 @@ function Seat({ room, table, seat, index, nick, mine }: {
         <p class="rounded-md bg-[#e3c47d]/15 px-1.5 py-0.5 text-[11px] leading-snug text-[#f1dca8]">
           {side.pairs && <span class="block">Perfect Pairs: {PAIR_LABEL[side.pairs]}</span>}
           {side.three && <span class="block">21+3: {THREE_LABEL[side.three]}</span>}
-          <b class="font-display text-sm">+{fmt(side.paid)}</b>
+          <b class="font-display text-sm">{sideNet >= 0 ? "+" : ""}{fmt(sideNet)}</b>
         </p>
       )}
       {!!seat.insurance && <span class="text-[11px] text-white/70">Seguro {fmt(seat.insurance)}</span>}
@@ -187,7 +191,11 @@ function Seat({ room, table, seat, index, nick, mine }: {
       {seat.streak >= 2 && <span class="text-xs text-[#f1dca8]">{seat.streak} seguidas 🔥</span>}
       {mine && (
         <button type="button" class="text-xs text-white/50 underline-offset-2 hover:text-white hover:underline"
-          onClick={() => attempt(() => room.request("casinoStand", {}))}>
+          onClick={() => {
+            const inRound = seat.bet && table.phase !== "idle" && table.phase !== "settled";
+            if (inRound && !confirm("Levantar no meio da rodada? Sua mão para agora e o que está apostado continua em jogo.")) return;
+            void attempt(() => room.request("casinoStand", {}));
+          }}>
           Levantar
         </button>
       )}
