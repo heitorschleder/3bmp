@@ -1,5 +1,7 @@
 /** Mensagens trocadas entre o navegador e a sala (Durable Object). */
 
+import type { Card, PairKind, ThreeKind } from "./blackjack";
+
 /** Camada de vídeo: `f` é a qualidade cheia, `h` é a versão leve (simulcast). */
 export type Layer = "f" | "h";
 
@@ -248,6 +250,45 @@ export interface HallEntry {
   ended: number;
   champion: { account: string; nick: string; balance: number } | null;
   paspalho: { account: string; nick: string; balance: number } | null;
+}
+
+/** Fases da mesa do Cassino. */
+export type Phase = "idle" | "betting" | "insurance" | "playing" | "dealer" | "settled";
+export type Action = "hit" | "stand" | "double" | "split";
+
+/** Uma mão na mesa. `bet` já inclui a dobra; `paid` é o que voltou para a pessoa no pagamento. */
+export interface PublicHand {
+  cards: Card[];
+  bet: number;
+  doubled: boolean;
+  done: boolean;
+  result?: "win" | "lose" | "push" | "blackjack" | "bust";
+  paid?: number;
+}
+
+/**
+ * Uma cadeira ocupada. `bet` é null para quem ficou de fora da rodada. `active` é a mão da vez.
+ * `insurance`: null sem decisão, 0 recusado, e o valor pago quando aceito.
+ */
+export interface PublicSeat {
+  account: string;
+  bet: { main: number; pairs: number; three: number } | null;
+  hands: PublicHand[];
+  active: number | null;
+  insurance: number | null;
+  side?: { pairs?: PairKind; three?: ThreeKind; paid: number };
+  streak: number;
+}
+
+/** O que todo mundo vê da mesa. A carta virada do dealer é null até a revelação. */
+export interface TableView {
+  phase: Phase;
+  seats: (PublicSeat | null)[];
+  dealer: { cards: (Card | null)[]; total: number | null };
+  turn: { seat: number; hand: number } | null;
+  deadline: number | null;
+  shuffled: boolean;
+  round: number;
 }
 
 export type Op = keyof Requests;
