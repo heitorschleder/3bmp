@@ -154,6 +154,15 @@ describe("Casino", () => {
     expect(casino.view().phase).toBe("playing");
   });
 
+  it("erro do SQLite ao ler a mesa sobe, sem trocar a rodada gravada por uma mesa vazia", () => {
+    const base = memorySql();
+    const sql = { exec: (query: string, ...args: unknown[]) => {
+      if (query.startsWith("SELECT json FROM casino_state")) throw new Error("SQLite ocupado");
+      return base.exec(query, ...args);
+    } } as unknown as SqlStorage;
+    expect(() => new Casino(sql, ANA_WINS, () => [])).toThrow("SQLite ocupado");
+  });
+
   it("carteiras e mesa gravam juntas: se a mesa não grava, o pagamento também não", () => {
     const base = memorySql();
     let broken = false;

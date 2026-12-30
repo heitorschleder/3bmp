@@ -150,11 +150,14 @@ export class Casino {
     }
   }
 
-  /** Mesa gravada com defeito não derruba a sala: loga e começa uma mesa vazia. */
+  /**
+   * Mesa gravada com defeito não derruba a sala: loga e começa uma mesa vazia. Erro do próprio
+   * SQLite sobe: trocar a mesa por uma vazia aí gravaria por cima da rodada (e das apostas) que está salva.
+   */
   private load(): Table {
+    const row = this.sql.exec<{ json: string }>(`SELECT json FROM casino_state WHERE id = 1`).toArray()[0];
+    if (!row) return new Table(this.shoe, this.turnMs);
     try {
-      const row = this.sql.exec<{ json: string }>(`SELECT json FROM casino_state WHERE id = 1`).toArray()[0];
-      if (!row) return new Table(this.shoe, this.turnMs);
       const table = Table.fromJSON(row.json, this.shoe, this.turnMs);
       table.view();
       return table;

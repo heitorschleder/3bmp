@@ -256,11 +256,15 @@ export class Room extends DurableObject<Env> {
     if (!gone) return;
     ws.serializeAttachment(null);
     this.broadcast();
-    // Fechou a última aba: a cadeira do Cassino fica livre (no meio da rodada, sai no pagamento).
-    if (this.members().some(([, m]) => m.id === gone.id)) return;
-    if (!this.casino.view().seats.some((seat) => seat?.account === gone.id)) return;
+    await this.standIfGone(gone.id);
+  }
+
+  /** Sem nenhuma aba aberta, a cadeira do Cassino fica livre (no meio da rodada, sai no pagamento). */
+  private async standIfGone(account: string) {
+    if (this.members().some(([, m]) => m.id === account)) return;
+    if (!this.casino.view().seats.some((seat) => seat?.account === account)) return;
     try {
-      await this.casinoDo(() => this.casino.stand(gone.id, Date.now()));
+      await this.casinoDo(() => this.casino.stand(account, Date.now()));
     } catch (e) {
       console.error("Cassino: não deu para levantar quem saiu", e);
     }
@@ -277,12 +281,14 @@ export class Room extends DurableObject<Env> {
   }
 
   /** Derruba as conexões de uma conta. */
-  private disconnect(account: string, code: number, reason: string) {
+  private async disconnect(account: string, code: number, reason: string) {
     for (const ws of this.ctx.getWebSockets(account)) {
       ws.serializeAttachment(null);
       ws.close(code, reason);
     }
     this.broadcast();
+    // O fechamento não passa por leave() (o anexo já foi apagado): quem foi tirado levanta aqui.
+    await this.standIfGone(account);
   }
 
   private handlers: { [K in Op]: (ws: WebSocket, args: Requests[K]["in"]) => Promise<Requests[K]["out"]> } = {
@@ -524,7 +530,7 @@ export class Room extends DurableObject<Env> {
       this.check(ws, POWERS.KICK, account);
       if (account === member(ws)!.id) throw new Error("Para sair, use o botão Sair");
       this.accounts.closeAll(account);
-      this.disconnect(account, CLOSE_KICKED, "tirado da sala");
+      await this.disconnect(account, CLOSE_KICKED, "tirado da sala");
       return {};
     },
 
@@ -593,7 +599,7 @@ export class Room extends DurableObject<Env> {
     resetPassword: async (ws, { account }) => {
       this.check(ws, POWERS.ACCOUNTS, account);
       const password = await this.accounts.resetPassword(account);
-      if (account !== member(ws)!.id) this.disconnect(account, CLOSE_SIGNED_OUT, "senha nova");
+      if (account !== member(ws)!.id) await this.disconnect(account, CLOSE_SIGNED_OUT, "senha nova");
       return { password };
     },
 
@@ -604,7 +610,7 @@ export class Room extends DurableObject<Env> {
       this.accounts.remove(account);
       this.people.forget(account);
       await this.casinoDo(() => this.casino.remove(account));
-      this.disconnect(account, CLOSE_REMOVED, "conta removida");
+      await this.disconnect(account, CLOSE_REMOVED, "conta removida");
       this.broadcastAccounts();
       this.broadcastTags();
       return {};

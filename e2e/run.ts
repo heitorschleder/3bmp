@@ -1075,10 +1075,20 @@ try {
   await inRoom(caio, "Caio");
   console.log("  ok  outra aba da mesma conta substitui a primeira");
 
-  // Ana tira Caio da sala: ele volta para o login com o motivo.
+  // Ana tira Caio da sala: ele volta para o login com o motivo. Ele estava sentado na mesa e levanta junto.
+  for (const page of [caio, beto]) {
+    await page.getByRole("listitem", { name: "Cassino", exact: true }).getByRole("button").click();
+    await tableOf(page).waitFor();
+  }
+  await press(caio, "Sentar na cadeira 1");
+  const kickedSeat = seatOf(beto, 1, "Caio");
+  await kickedSeat.waitFor();
   c = await openCard(ana, "Caio");
   await c.getByRole("button", { name: "Tirar da sala" }).click();
   await caio.getByText("Você foi tirado da sala").waitFor();
+  await kickedSeat.waitFor({ state: "detached" });
+  await beto.getByRole("button", { name: "Fechar a mesa" }).click();
+  await tableOf(beto).waitFor({ state: "detached" });
   await caio.getByRole("tab", { name: "Entrar" }).waitFor();
   if (shots) await caio.screenshot({ path: `${shots}/17-tirado.png` });
   await until("Caio some da sala e vai para Fora da sala", () => members(beto).locator('li[data-status="offline"]').getByText("Caio").count(), (n) => n === 1);
