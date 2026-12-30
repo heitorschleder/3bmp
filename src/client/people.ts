@@ -237,7 +237,8 @@ export const typingKey = (k: Hotkey) =>
 
 /* Foto de perfil -------------------------------------------------------------------------- */
 
-const AVATAR_SIDE = 160;
+// 512: dá para ver a foto ampliada no cartão. Em WebP fica bem abaixo do AVATAR_MAX.
+const AVATAR_SIDE = 512;
 
 /** Corta no centro em quadrado e reduz. GIFs pequenos vão como estão, para continuarem animados. */
 export async function prepareAvatar(file: File): Promise<Blob> {

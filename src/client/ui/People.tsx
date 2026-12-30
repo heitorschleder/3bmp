@@ -6,6 +6,7 @@ import { useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -90,17 +91,23 @@ export function UserCard({ room, account: id, children, side = "right" }: {
   room: RoomClient; account: string; children: preact.ComponentChildren; side?: "right" | "left" | "top" | "bottom";
 }) {
   const account = room.accountOf(id);
+  const [zoom, setZoom] = useState(false);
   if (!account) return <>{children}</>;
   const peer = room.peers.value.find((p) => p.id === id) ?? null;
   const self = id === room.me.value;
   const canAdjust = !self && !!peer?.voice && room.voice.channel.value === peer.voice.channel;
   const where = !peer ? "Fora da sala" : account.jailed ? "Na prisão" : peer.voice ? `No canal ${peer.voice.channel}` : peer.share ? "Compartilhando a tela" : "Na sala";
   return (
+    <>
+    <PhotoDialog room={room} account={account} open={zoom} onOpenChange={setZoom} />
     <Popover>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent side={side} align="start" className="grid max-h-[85dvh] w-76 gap-4 overflow-y-auto p-3" aria-label={`Cartão de ${account.nick}`}>
         <div class="flex items-center gap-3">
-          <Avatar room={room} nick={account.nick} avatar={account.avatar} className="size-14" />
+          <button type="button" aria-label={`Ver a foto de ${account.nick} ampliada`} title="Ampliar a foto" onClick={() => setZoom(true)}
+            class="shrink-0 rounded-sm transition-[filter,transform] hover:brightness-110 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none active:scale-95">
+            <Avatar room={room} nick={account.nick} avatar={account.avatar} className="size-14 cursor-zoom-in" />
+          </button>
           <div class="min-w-0">
             <p class="truncate font-medium">{account.nick}{self && <span class="font-normal text-muted-foreground"> (você)</span>}</p>
             <p class="truncate text-xs text-muted-foreground">@{account.username} · {where}</p>
@@ -126,6 +133,25 @@ export function UserCard({ room, account: id, children, side = "right" }: {
         {!self && <Moderation room={room} account={account} peer={peer} />}
       </PopoverContent>
     </Popover>
+    </>
+  );
+}
+
+/**
+ * A foto de perfil ampliada, num modal por cima da sala (em vez de abrir a imagem noutra aba).
+ * Fica fora do cartão: o cartão fecha quando o modal abre, e o modal continua.
+ */
+function PhotoDialog({ room, account, open, onOpenChange }: {
+  room: RoomClient; account: Account; open: boolean; onOpenChange(open: boolean): void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-[min(32rem,calc(100vw-2rem))] max-w-none gap-3 p-3 sm:max-w-none">
+        <DialogTitle className="px-1 pr-8">{account.nick}</DialogTitle>
+        <DialogDescription className="sr-only">Foto de perfil de {account.nick}</DialogDescription>
+        <Avatar room={room} nick={account.nick} avatar={account.avatar} className="aspect-square h-auto w-full rounded-md" />
+      </DialogContent>
+    </Dialog>
   );
 }
 

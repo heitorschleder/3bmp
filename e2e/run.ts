@@ -613,7 +613,7 @@ try {
   await until("Beto vê a foto de Ana, quadrada", () => beto.evaluate(() => {
     const img = [...document.querySelectorAll<HTMLImageElement>("aside img")].find((i) => i.src.includes("/avatars/"));
     return img?.naturalWidth ? `${img.naturalWidth}x${img.naturalHeight}` : "";
-  }), (v) => v === "160x160");
+  }), (v) => v === "512x512");
   await ana.getByLabel("Mensagem para chat de Partida").fill("agora com foto");
   await ana.getByLabel("Mensagem para chat de Partida").press("Enter");
   await until("a mensagem nova leva a foto", () => ana.evaluate(() =>
@@ -1034,8 +1034,18 @@ assert.equal(await podium.count(), 3, "os 3 primeiros da temporada");
   await caio.getByText("Você saiu da prisão e voltou para Geral.").first().waitFor();
   await prisoners(beto).first().waitFor({ state: "detached" });
   await until("Beto vê Caio em Geral", () => inChannel(beto, "Geral"), (l) => l.some((t) => t.includes("Caio")));
-  await (await openCard(beto, "Caio")).getByText("Foi para a prisão 2 vezes").waitFor();
+  const caioProfile = await openCard(beto, "Caio");
+  await caioProfile.getByText("Foi para a prisão 2 vezes").waitFor();
+  // Clicar na foto do cartão abre a foto ampliada num modal, sem sair da sala.
+  await caioProfile.getByRole("button", { name: "Ver a foto de Caio ampliada" }).click();
+  const bigPhoto = beto.getByRole("dialog", { name: "Caio" });
+  await bigPhoto.waitFor();
+  const side = (await bigPhoto.locator("img").boundingBox())!.width;
+  assert.ok(side >= 300, `a foto ampliada tem ${side}px`);
+  await bigPhoto.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  if (shots) await beto.screenshot({ path: `${shots}/16c-foto.png` });
   await beto.keyboard.press("Escape");
+  await bigPhoto.waitFor({ state: "detached" });
   console.log("  ok  Prisão: depois de 15 s o preso é solto sozinho e volta para o canal de onde saiu");
   await caio.getByRole("button", { name: "Sair do canal de voz" }).click();
   await beto.getByRole("button", { name: "Sair do canal de voz" }).click();
