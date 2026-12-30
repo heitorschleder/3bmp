@@ -127,7 +127,7 @@ O Perfect Pairs pede o mesmo símbolo: K com Q não é par. Na sequência, o Ás
 
 Não há dinheiro de verdade. Todo mundo começa com **1.000** fichas, e pelo painel **Banca** dá para pedir um empréstimo de 1.000 ou pagar 1.000 da dívida. **Saldo = fichas − dívida**, e pode ficar negativo.
 
-O **Ranking** ordena todas as contas pelo saldo, com o número de empréstimos e o maior prêmio numa mão. Quem está sozinho no topo é o mais rico (👑) e quem está sozinho no fim é o **PASPALHO** (🤡). Quando um desses títulos muda de dono, o banner da sala anuncia, com a trombeta.
+O **Ranking** ordena todas as contas pelo saldo, com o número de empréstimos e o maior prêmio numa mão. Quem está sozinho no topo é o mais rico (👑) e quem está sozinho no fim é o **PASPALHO** (🤡). Num empate, o título fica com quem já o tinha (sem dono antes, continua sem dono); com todos no mesmo saldo, ninguém tem título. Quando um desses títulos muda de dono, o banner da sala anuncia, com a trombeta.
 
 Uma **Nova temporada** volta todos a 1.000 fichas, sem dívida e sem empréstimos (com rodada em andamento, vale ao fim dela). O campeão e o PASPALHO que saem ficam guardados na aba **Temporadas** do Ranking. Começar uma temporada e **perdoar a dívida** de alguém (ela vai a zero, as fichas continuam) exigem o poder **Gerenciar cassino**. Ninguém ajusta as fichas de ninguém na mão.
 

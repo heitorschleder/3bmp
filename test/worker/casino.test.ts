@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Casino } from "../../src/worker/casino";
 import { memorySql } from "./sql";
 
@@ -95,6 +95,9 @@ describe("Casino", () => {
       "👑 Caio é o mais rico do 3BMP (2.000 fichas)",
     ]);
     expect(() => casino.handle("casinoForgive", "ana", { account: "zeca" }, 0)).toThrow("Essa conta não existe mais");
+    // Quem gerencia o Cassino não perdoa a própria dívida.
+    casino.handle("casinoLoan", "ana", {}, 0);
+    expect(() => casino.handle("casinoForgive", "ana", { account: "ana" }, 0)).toThrow("Você não pode perdoar a própria dívida");
   });
 
   it("remover a conta libera a cadeira no meio da vez", () => {
@@ -136,6 +139,59 @@ describe("Casino", () => {
       "👑 Ana é o mais rico do 3BMP (1.100 fichas)",
       "🤡 Beto é o novo PASPALHO (1.000)",
     ]);
+  });
+
+  it("uma mesa gravada com defeito não derruba a sala: começa uma nova", () => {
+    const { sql, open } = setup();
+    sql.exec(`CREATE TABLE IF NOT EXISTS casino_state (id INTEGER PRIMARY KEY, json TEXT NOT NULL)`);
+    sql.exec(`INSERT INTO casino_state (id, json) VALUES (1, ?)`, "{quebrado");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const casino = open();
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
+    expect(casino.view().phase).toBe("idle");
+    deal(casino);
+    expect(casino.view().phase).toBe("playing");
+  });
+
+  it("carteiras e mesa gravam juntas: se a mesa não grava, o pagamento também não", () => {
+    const base = memorySql();
+    let broken = false;
+    // A gravação da mesa falha uma vez, depois de a rodada já ter pago a Ana.
+    const sql = { exec: (query: string, ...args: unknown[]) => {
+      if (broken && query.includes("INTO casino_state") && String(args[0]).includes(`"phase":"settled"`)) {
+        broken = false;
+        throw new Error("disco cheio");
+      }
+      return base.exec(query, ...args);
+    } } as unknown as SqlStorage;
+    const transaction = <T>(fn: () => T): T => {
+      base.exec("BEGIN");
+      try {
+        const out = fn();
+        base.exec("COMMIT");
+        return out;
+      } catch (e) {
+        base.exec("ROLLBACK");
+        throw e;
+      }
+    };
+    const people = [{ id: "ana", nick: "Ana" }, { id: "beto", nick: "Beto" }];
+    const casino = new Casino(sql, ANA_WINS, () => people, undefined, transaction);
+    const ids = ["ana", "beto"];
+    deal(casino);
+    casino.handle("casinoAct", "ana", { action: "stand" }, 1000);
+    broken = true;
+    expect(() => casino.handle("casinoAct", "beto", { action: "stand" }, 2000)).toThrow("disco cheio");
+    // Nada do pagamento ficou: nem as fichas, nem a mesa, nem os anúncios.
+    expect(chips(casino, ids, "ana")).toBe(900);
+    expect(casino.view().turn).toEqual({ seat: 1, hand: 0 });
+    expect(casino.drain()).toEqual([]);
+    expect(casino.handle("casinoAct", "beto", { action: "stand" }, 3000).announce).toEqual([
+      "👑 Ana é o mais rico do 3BMP (1.100 fichas)",
+      "🤡 Beto é o novo PASPALHO (1.000)",
+    ]);
+    expect(chips(casino, ids, "ana")).toBe(1100);
   });
 
   it("um pedido recusado não muda a mesa", () => {

@@ -426,6 +426,10 @@ describe("ações fora da hora", () => {
     expect(() => table.bet(bank, "ana", 10.5, 0, 0, 0)).toThrow("Aposta entre 10 e 500");
     expect(() => table.bet(bank, "ana", 100, 101, 0, 0)).toThrow("Aposta lateral até 100");
     expect(() => table.bet(bank, "ana", 100, 0, -1, 0)).toThrow("Aposta lateral até 100");
+    // As fichas são de 5, 25, 100 e 500: toda aposta é múltipla de 5.
+    expect(() => table.bet(bank, "ana", 12, 0, 0, 0)).toThrow("Aposte em múltiplos de 5");
+    expect(() => table.bet(bank, "ana", 100, 7, 0, 0)).toThrow("Aposte em múltiplos de 5");
+    expect(() => table.bet(bank, "ana", 100, 0, 33, 0)).toThrow("Aposte em múltiplos de 5");
     expect(of("ana")).toBe(0);
     expect(table.view().phase).toBe("idle");
   });

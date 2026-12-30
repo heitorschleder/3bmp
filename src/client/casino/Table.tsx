@@ -192,7 +192,7 @@ function Seat({ room, table, seat, index, nick, mine }: {
         </div>
       )}
       {side && (side.pairs || side.three) && (
-        <p class="rounded-md bg-[#e3c47d]/15 px-1.5 py-0.5 text-[11px] leading-snug text-[#f1dca8]">
+        <p data-side={index} class="rounded-md bg-[#e3c47d]/15 px-1.5 py-0.5 text-[11px] leading-snug text-[#f1dca8]">
           {side.pairs && <span class="block">Perfect Pairs: {PAIR_LABEL[side.pairs]}</span>}
           {side.three && <span class="block">21+3: {THREE_LABEL[side.three]}</span>}
           {sideNet !== 0 && <b class="font-display text-sm">{sideNet > 0 ? "+" : ""}{fmt(sideNet)}</b>}

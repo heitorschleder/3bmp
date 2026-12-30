@@ -18,7 +18,8 @@ process.env.ADMIN_USERNAME = "ana";
 process.env.E2E_FRESH = "1";
 // Sapato viciado da primeira rodada do Cassino (Ana na cadeira 1, Beto na 2), na ordem de saída:
 // Ana 10♥, Beto 10♣, dealer 9♣, Ana 10♥ (par perfeito, 20), Beto 6♦ (16), dealer 7♦ virada,
-// Beto pede K♠ e estoura, o dealer compra 2♠ e para em 18. Acabou o sapato: o próximo vem embaralhado.
+// Beto pede K♠ e estoura, o dealer compra 2♠ e para em 18. Acabou o sapato: o próximo é o mesmo
+// viciado, com as mesmas 8 cartas na mesma ordem (a mesa ainda mostra "Baralho novo embaralhado").
 process.env.CASINO_SHOE = "10♥,10♣,9♣,10♥,6♦,7♦,K♠,2♠";
 // Prazo da vez encurtado, para o teste de quem não age. Folga de sobra para as jogadas da primeira rodada.
 process.env.CASINO_TURN_MS = "8000";
@@ -868,6 +869,9 @@ try {
   for (const page of [ana, beto]) await tableOf(page).getByRole("button", { name: "Levantar" }).click();
 
   // Quem não age: Caio aposta sozinho e deixa o prazo acabar. Na segunda rodada seguida, é levantado.
+  // O sapato viciado recomeçou: na primeira rodada Caio fica com 10♥ e 9♣ (19) contra 10♣ e 10♥ do dealer (20),
+  // e perde sem precisar agir. Na segunda, 6♦ e K♠ (16) contra 7♦ e 2♠; as 8 cartas acabam e o dealer compra de
+  // um sapato embaralhado de verdade, então o resultado dessa rodada não é conferido, só a cadeira vazia.
   await press(caio, "Sentar na cadeira 3");
   const caioSeat = seatOf(beto, 3, "Caio");
   await caioSeat.waitFor();
@@ -883,6 +887,17 @@ try {
   await caioSeat.waitFor({ state: "detached" });
   await tableOf(caio).getByRole("button", { name: "Sentar na cadeira 3" }).waitFor();
   console.log("  ok  Cassino: quem deixa o prazo acabar em duas rodadas seguidas é levantado");
+  // Quem senta e fecha a aba libera a cadeira: a mesa não fica esperando a aposta de quem já foi embora.
+  const leaver = await open("Duda");
+  await signIn(leaver, "Duda");
+  await leaver.getByRole("listitem", { name: "Cassino", exact: true }).getByRole("button").click();
+  await press(leaver, "Sentar na cadeira 4");
+  const leaverSeat = seatOf(beto, 4, "Duda");
+  await leaverSeat.waitFor();
+  await leaver.context().close();
+  await leaverSeat.waitFor({ state: "detached" });
+  await tableOf(beto).getByRole("button", { name: "Sentar na cadeira 4" }).waitFor();
+  console.log("  ok  Cassino: quem senta e fecha a aba libera a cadeira");
   for (const page of [ana, beto, caio]) {
     await page.getByRole("button", { name: "Fechar a mesa" }).click();
     await tableOf(page).waitFor({ state: "detached" });

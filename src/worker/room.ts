@@ -45,22 +45,33 @@ export class Room extends DurableObject<Env> {
     this.people = new People(ctx.storage.sql);
     this.accounts = new Accounts(ctx.storage.sql);
     const turnMs = Number(env.CASINO_TURN_MS) || undefined;
-    this.casino = new Casino(ctx.storage.sql, env.CASINO_SHOE, () => this.accounts.all(), turnMs);
+    this.casino = new Casino(ctx.storage.sql, env.CASINO_SHOE, () => this.accounts.all(), turnMs,
+      (fn) => ctx.storage.transactionSync(fn));
   }
 
   /** O aviso do banner acabou (passa para o próximo da fila) ou venceu um prazo da mesa do Cassino. */
   override async alarm() {
     const wake = this.casino.wake();
-    const { announce } = this.casino.tick(Date.now());
-    for (const text of announce) this.people.postSystem(text);
-    await this.showBanner();
+    let failed = false;
+    try {
+      const { announce } = this.casino.tick(Date.now());
+      for (const text of announce) this.people.postSystem(text);
+    } catch (e) {
+      // Um defeito na mesa não pode travar a fila do banner nem o alarme.
+      console.error("Cassino: o tick do alarme falhou", e);
+      failed = true;
+    }
+    await this.showBanner(failed);
     if (wake !== null && wake <= Date.now()) this.broadcastCasino();
   }
 
-  private async showBanner() {
+  /** `casinoFailed`: o tick acabou de falhar; a mesa tenta de novo daqui a pouco, sem o alarme disparar sem parar. */
+  private async showBanner(casinoFailed = false) {
     const { banner, wake } = this.people.advance();
+    let table = this.casino.wake();
+    if (table !== null && casinoFailed) table = Math.max(table, Date.now() + 10_000);
     // O alarme é um só para o banner e para a mesa: vale o que vencer primeiro.
-    const next = [wake, this.casino.wake()].filter((w): w is number => w !== null);
+    const next = [wake, table].filter((w): w is number => w !== null);
     if (next.length) await this.ctx.storage.setAlarm(Math.max(Date.now(), Math.min(...next)));
     for (const [ws] of this.members()) send(ws, { t: "banner", banner });
   }
@@ -176,11 +187,11 @@ export class Room extends DurableObject<Env> {
   }
 
   override async webSocketClose(ws: WebSocket) {
-    this.leave(ws);
+    await this.leave(ws);
   }
 
   override async webSocketError(ws: WebSocket) {
-    this.leave(ws);
+    await this.leave(ws);
   }
 
   private async join(ws: WebSocket) {
@@ -240,10 +251,19 @@ export class Room extends DurableObject<Env> {
     return file ? serve(file.type, file.body) : fail(404, "Arquivo apagado.");
   }
 
-  private leave(ws: WebSocket) {
-    if (!member(ws)) return;
+  private async leave(ws: WebSocket) {
+    const gone = member(ws);
+    if (!gone) return;
     ws.serializeAttachment(null);
     this.broadcast();
+    // Fechou a última aba: a cadeira do Cassino fica livre (no meio da rodada, sai no pagamento).
+    if (this.members().some(([, m]) => m.id === gone.id)) return;
+    if (!this.casino.view().seats.some((seat) => seat?.account === gone.id)) return;
+    try {
+      await this.casinoDo(() => this.casino.stand(gone.id, Date.now()));
+    } catch (e) {
+      console.error("Cassino: não deu para levantar quem saiu", e);
+    }
   }
 
   /** O que quem mandou o pedido pode fazer, e contra quem. */

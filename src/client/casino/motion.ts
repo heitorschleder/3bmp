@@ -119,17 +119,18 @@ function flipTween(inner: HTMLElement, duration: number) {
   });
 }
 
-/** A carta virada do dealer é revelada. */
-function reveal(el: Element) {
+/** A carta virada do dealer é revelada. Devolve quando ela termina de virar, em segundos. */
+function reveal(el: Element): number {
   play("card");
   const inner = el.querySelector<HTMLElement>(".card-inner");
-  if (!inner) return;
+  if (!inner) return 0;
   if (reduced) {
     fadeIn(inner);
-    return;
+    return FADE;
   }
   move(el, { y: 0 }, { y: -10, duration: 0.18, yoyo: true, repeat: 1, ease: "power1.out" });
   flipTween(inner, 0.5);
+  return 0.5;
 }
 
 /** Tremor curto na mão que estourou. */
@@ -238,12 +239,16 @@ function cardsOf(view: TableView) {
  */
 export function useTableMotion(root: RefObject<HTMLElement | null>, view: TableView | null) {
   const prev = useRef<TableView | null>(null);
-  // Tudo o que a mesa anima fica num contexto do GSAP: ao fechar a mesa, revert() para e desfaz.
-  const ctx = useRef<gsap.Context | null>(null);
+  // Chamadas adiadas que ainda não rodaram. Cada uma sai daqui ao rodar: nada se acumula com as rodadas.
+  const pending = useRef(new Set<gsap.core.Tween>());
   useLayoutEffect(() => {
-    const c = gsap.context(() => {}, root.current ?? undefined);
-    ctx.current = c;
-    return () => c.revert();
+    const el = root.current;
+    // Ao fechar a mesa, para o que ainda está no ar (as animações miram só o que fica dentro dela).
+    return () => {
+      for (const call of pending.current) call.kill();
+      pending.current.clear();
+      if (el) gsap.killTweensOf([el, ...el.querySelectorAll("*")]);
+    };
   }, []);
   useLayoutEffect(() => {
     const before = prev.current;
@@ -251,41 +256,59 @@ export function useTableMotion(root: RefObject<HTMLElement | null>, view: TableV
     const el = root.current;
     // Aba escondida: a mesa só fica no estado novo, parada. Nada entra na fila para tocar depois.
     if (!before || !view || !el || document.hidden) return;
-    ctx.current?.add(() => animate(el, before, view));
+    animate(el, before, view, pending.current);
   }, [view]);
 }
 
 /** As animações de uma mudança da mesa, de `before` para `view`. */
-function animate(el: HTMLElement, before: TableView, view: TableView) {
+function animate(el: HTMLElement, before: TableView, view: TableView, pending: Set<gsap.core.Tween>) {
   const q = (sel: string) => el.querySelector(`[${sel}]`);
   const layer = el.querySelector<HTMLElement>("[data-fx]");
   const newRound = before.round !== view.round;
+  // A rodada acabou de ser paga: nenhum resultado aparece antes de o dealer terminar.
+  const settling = view.phase === "settled" && before.phase !== "settled";
   /** Roda `fn` depois de `delay` segundos (na hora, se for 0). Pausa junto com a aba. */
-  const later = (delay: number, fn: () => void) => (delay > 0 ? gsap.delayedCall(delay, fn) : fn());
+  const later = (delay: number, fn: () => void) => {
+    if (delay <= 0) return fn();
+    const call = gsap.delayedCall(delay, () => {
+      pending.delete(call);
+      fn();
+    });
+    pending.add(call);
+  };
 
   // Cartas: novas voam do sapato; a do dealer que era virada gira.
   const old = new Map(newRound ? [] : cardsOf(before).map((c) => [c.key, c.card]));
   const dealt: { el: Element; down: boolean }[] = [];
+  const revealed: [Element, number][] = [];
   for (const { key, card } of cardsOf(view)) {
     const node = q(`data-card="${key}"`);
     if (!node) continue;
     const was = old.get(key);
     if (was === undefined || (was !== null && was !== card)) dealt.push({ el: node, down: card === null });
-    else if (was === null && card !== null) reveal(node);
+    else if (was === null && card !== null) revealed.push([node, reveal(node)]);
   }
   const lands = deal(dealt, q("data-shoe"));
-  // Totais e resultados só aparecem quando a última carta da mão pousa.
-  for (const [group, at] of lands) {
-    for (const badge of group.querySelectorAll("[data-badge]")) {
-      move(badge, { opacity: 0 }, { opacity: 1, duration: 0.2, delay: at, ease: "none" });
-    }
+  // A carta revelada também conta: o total do dealer espera ela terminar de virar.
+  for (const [node, at] of revealed) {
+    const group = node.closest("[data-hand], [data-dealer]");
+    if (group) lands.set(group, Math.max(lands.get(group) ?? 0, at));
   }
   const landed = (group: Element | null) => (group && lands.get(group)) || 0;
   const last = Math.max(0, ...lands.values());
+  // Totais e resultados só aparecem quando a última carta da mão pousa; no pagamento, todos
+  // esperam a última carta do dealer, inclusive as mãos que não receberam carta nova.
+  const show = (badge: Element, at: number) => {
+    if (at > 0) move(badge, { opacity: 0 }, { opacity: 1, duration: 0.2, delay: at, ease: "none" });
+  };
+  const groups = settling ? [...el.querySelectorAll("[data-hand], [data-dealer]")] : [...lands.keys()];
+  for (const group of groups) {
+    for (const badge of group.querySelectorAll("[data-badge]")) show(badge, settling ? last : landed(group));
+  }
 
   const dealer = q("data-dealer-cards");
   if (dealer && view.dealer.total !== null && view.dealer.total > 21 && !(before.dealer.total! > 21)) {
-    later(landed(q("data-dealer")), () => shake(dealer));
+    later(last, () => shake(dealer));
   }
 
   view.seats.forEach((seat, s) => {
@@ -294,13 +317,17 @@ function animate(el: HTMLElement, before: TableView, view: TableView) {
     const chips = q(`data-chips="${s}"`);
     // A aposta da rodada anterior fica na vista até a próxima: aposta nova é a que não havia ou a de outra rodada.
     if (seat.bet && (!was?.bet || newRound) && chips) stack(chips);
+    // As laterais pagas aparecem com as cartas da mão (ou com o fim do dealer, se a rodada acabou na hora).
+    const side = q(`data-side="${s}"`);
+    if (side && seat.side && (!was?.side || newRound)) show(side, settling ? last : landed(q(`data-hand="${s}-0"`)));
     seat.hands.forEach((hand, h) => {
       const prevHand = newRound ? undefined : was?.hands[h];
       const node = q(`data-hand="${s}-${h}"`);
       if (!node) return;
+      // Os resultados só existem no pagamento: tremor e brilho vêm junto com o selo, depois do dealer.
       if (hand.result && !prevHand?.result) {
-        if (hand.result === "bust") later(landed(node), () => shake(node));
-        if (hand.result === "blackjack") later(landed(node), () => sparkle(node, layer));
+        if (hand.result === "bust") later(last, () => shake(node));
+        if (hand.result === "blackjack") later(last, () => sparkle(node, layer));
       }
       // Pagamento: fichas vêm do dealer para quem ganhou e vão para a banca de quem perdeu.
       if (hand.paid !== undefined && prevHand?.paid === undefined && chips && dealer) {

@@ -29,9 +29,13 @@ export class Casino {
 
   /**
    * `shoe` é o sapato viciado e `turnMs` o prazo encurtado dos testes (CASINO_SHOE e CASINO_TURN_MS);
-   * `people` são as contas da sala.
+   * `people` são as contas da sala. `transaction` roda cada passo de uma vez só no SQLite
+   * (o `transactionSync` do Durable Object): carteiras e mesa gravam juntas ou nada grava.
    */
-  constructor(private sql: SqlStorage, shoe: string | undefined, private people: () => Person[], private turnMs?: number) {
+  constructor(
+    private sql: SqlStorage, shoe: string | undefined, private people: () => Person[], private turnMs?: number,
+    private transaction: <T>(fn: () => T) => T = (fn) => fn(),
+  ) {
     this.shoe = () => (shoe ? riggedShoe(shoe) : newShoe());
     this.wallets = new Wallets(sql);
     sql.exec(`CREATE TABLE IF NOT EXISTS casino_state (id INTEGER PRIMARY KEY, json TEXT NOT NULL)`);
@@ -67,13 +71,9 @@ export class Casino {
           this.table.bet(this.bank, account, a.main as number, a.pairs as number, a.three as number, now));
       case "casinoInsurance": return this.change(now, () => this.table.insurance(this.bank, account, a.take === true, now));
       case "casinoAct": return this.change(now, () => this.table.act(this.bank, account, a.action as Action, now));
-      case "casinoLoan":
-        this.wallets.loan(account);
-        return this.titlesChanged();
-      case "casinoRepay":
-        this.wallets.repay(account);
-        return this.titlesChanged();
-      case "casinoForgive": return this.forgive(account, a.account);
+      case "casinoLoan": return this.titlesChanged(() => this.wallets.loan(account));
+      case "casinoRepay": return this.titlesChanged(() => this.wallets.repay(account));
+      case "casinoForgive": return this.titlesChanged(() => this.forgive(account, a.account));
     }
     throw new Error("Operação desconhecida");
   }
@@ -97,7 +97,7 @@ export class Casino {
     if (this.pendingSeason()) throw new Error("A nova temporada já foi pedida");
     const { phase } = this.table.view();
     if (phase === "idle" || phase === "settled") {
-      this.newSeason();
+      this.atomically(() => this.newSeason());
       return this.flush();
     }
     this.sql.exec(`INSERT OR REPLACE INTO casino_meta (key, value) VALUES ('pending_season', 1)`);
@@ -107,7 +107,7 @@ export class Casino {
   /** Conta apagada: sai da mesa (a vez dela acaba) e as carteiras somem. */
   remove(account: string, now = Date.now()): { announce: string[] } {
     const { announce } = this.change(now, () => this.standQuietly(account));
-    this.wallets.remove(account);
+    this.transaction(() => this.wallets.remove(account));
     return { announce: [...announce, ...this.drain()] };
   }
 
@@ -128,35 +128,57 @@ export class Casino {
   }
 
   private step(apply: () => void) {
-    try {
+    this.atomically(() => {
       apply();
+      if (this.table.settledRound() !== null) {
+        this.titles();
+        if (this.pendingSeason()) this.newSeason();
+      }
+      this.sql.exec(`INSERT OR REPLACE INTO casino_state (id, json) VALUES (1, ?)`, this.table.toJSON());
+    });
+  }
+
+  /** Numa transação: se algo falhar, nada grava, a mesa volta ao que estava gravado e os anúncios do passo somem. */
+  private atomically(apply: () => void) {
+    const told = this.out.length;
+    try {
+      this.transaction(apply);
     } catch (e) {
       this.table = this.load();
+      this.out.length = told;
       throw e;
     }
-    if (this.table.settledRound() !== null) {
-      this.titles();
-      if (this.pendingSeason()) this.newSeason();
-    }
-    this.sql.exec(`INSERT OR REPLACE INTO casino_state (id, json) VALUES (1, ?)`, this.table.toJSON());
   }
 
+  /** Mesa gravada com defeito não derruba a sala: loga e começa uma mesa vazia. */
   private load(): Table {
-    const row = this.sql.exec<{ json: string }>(`SELECT json FROM casino_state WHERE id = 1`).toArray()[0];
-    return row ? Table.fromJSON(row.json, this.shoe, this.turnMs) : new Table(this.shoe, this.turnMs);
+    try {
+      const row = this.sql.exec<{ json: string }>(`SELECT json FROM casino_state WHERE id = 1`).toArray()[0];
+      if (!row) return new Table(this.shoe, this.turnMs);
+      const table = Table.fromJSON(row.json, this.shoe, this.turnMs);
+      table.view();
+      return table;
+    } catch (e) {
+      console.error("Mesa do Cassino gravada com defeito; começando uma nova", e);
+      return new Table(this.shoe, this.turnMs);
+    }
   }
 
-  private forgive(by: string, account: unknown): { announce: string[] } {
+  private forgive(by: string, account: unknown) {
+    if (account === by) throw new Error("Você não pode perdoar a própria dívida");
     const target = this.people().find((p) => p.id === account);
     if (!target) throw new Error("Essa conta não existe mais");
     const debt = this.wallets.forgive(target.id);
     if (!debt) throw new Error("Essa pessoa não deve nada");
     this.out.push(`🙏 ${this.nick(by)} perdoou a dívida de ${target.nick} (${fmt(debt)})`);
-    return this.titlesChanged();
   }
 
-  private titlesChanged(): { announce: string[] } {
-    this.titles();
+  /** Mudança só nas carteiras: grava junto com a conferência dos títulos. */
+  private titlesChanged(apply: () => void): { announce: string[] } {
+    this.atomically(() => {
+      apply();
+      this.titles();
+    });
     return this.flush();
   }
 

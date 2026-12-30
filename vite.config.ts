@@ -68,6 +68,8 @@ export default defineConfig(({ mode }) => {
               DEV_ROOM_PASSWORD: process.env.E2E_ROOM_PASSWORD,
               ADMIN_USERNAME: LOCAL_ADMIN,
               ...(process.env.USAGE_LIMIT_GB && { USAGE_LIMIT_GB: process.env.USAGE_LIMIT_GB }),
+              ...(process.env.CASINO_SHOE && { CASINO_SHOE: process.env.CASINO_SHOE }),
+              ...(process.env.CASINO_TURN_MS && { CASINO_TURN_MS: process.env.CASINO_TURN_MS }),
             },
           },
         }),
