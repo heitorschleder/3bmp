@@ -748,9 +748,38 @@ try {
   if (shots) await ana.screenshot({ path: `${shots}/cassino-17-vez.png` });
   console.log("  ok  Cassino: Ana e Beto sentam e apostam, todos veem as cartas e o Perfect Pairs pago, só quem joga vê os botões");
   await press(ana, "Parar");
+  // Ana troca de aba (vai jogar) enquanto Beto pede, estoura e o dealer paga: nada fica na fila.
+  const visibility = (page: Page, hidden: boolean) => page.evaluate((hidden) => {
+    if (hidden) {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    } else {
+      delete (document as any).hidden;
+      delete (document as any).visibilityState;
+    }
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  await visibility(ana, true);
   await press(beto, "Pedir");
   await seatOf(caio, 2, "Beto").getByText("Estourou").waitFor();
   await seatOf(caio, 1, "Ana").getByText("Ganhou +100").waitFor();
+  await seatOf(ana, 1, "Ana").getByText("Ganhou +100").waitFor();
+  await visibility(ana, false);
+  const backAfter = await ana.evaluate(() => new Promise<number>((done) => {
+    const region = document.querySelector('[aria-label="Mesa de blackjack"]')!;
+    const start = performance.now();
+    const check = () => {
+      const busy = region.querySelector("[data-fx]")!.childElementCount > 0
+        || [...region.querySelectorAll<HTMLElement>("[data-card], [data-card] .card-inner")]
+          .some((el) => el.style.willChange || getComputedStyle(el).opacity !== "1");
+      const ms = performance.now() - start;
+      if (!busy || ms > 1000) done(busy ? -1 : Math.round(ms));
+      else requestAnimationFrame(check);
+    };
+    check();
+  }));
+  assert.ok(backAfter >= 0 && backAfter <= 200, `ao voltar para a aba, a mesa de Ana ainda animava (${backAfter} ms)`);
+  console.log("  ok  Cassino: com a aba escondida nada se acumula, e ao voltar a mesa já está parada", backAfter);
   await bankOf(ana).getByText("Saldo: 1.350").waitFor();
   await bankOf(beto).getByText("Saldo: 950").waitFor();
   assert.equal(await tableOf(caio).getByRole("button", { name: "Parar", exact: true }).count(), 0, "Caio não joga");
@@ -758,7 +787,7 @@ try {
   const slowest = await until("com menos movimento, as cartas de Caio chegam ao fim em menos de 1 s a cada mudança (ms)",
     () => caio.evaluate(() => Math.max(-1, ...(window as any).settleTimes as number[])), (ms) => ms >= 0);
   assert.ok(slowest < 1000, `cartas paradas só depois de ${slowest} ms`);
-  await until("Ana ouve as cartas, as fichas e o estouro de Beto", () => ana.evaluate(() => (window as any).casinoSounds as string[]),
+  await until("Beto ouve as cartas, as fichas e o próprio estouro", () => beto.evaluate(() => (window as any).casinoSounds as string[]),
     (s) => ["card", "chip", "bust"].every((k) => s.includes(k)));
   if (shots) await caio.screenshot({ path: `${shots}/cassino-18-pagamento.png` });
   await ana.setViewportSize({ width: 390, height: 800 });

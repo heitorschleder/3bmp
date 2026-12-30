@@ -8,7 +8,8 @@ import { play } from "./sounds";
  * As animações da mesa, com GSAP. Regras, por causa de quem joga e transmite ao mesmo tempo:
  * - só `transform` e `opacity`, com `will-change` posto no começo de cada animação e tirado no fim;
  * - com "reduzir movimento" tudo vira um fade de 150 ms;
- * - aba escondida pausa tudo, e volta de onde parou.
+ * - aba escondida pausa tudo e não acumula nada: o que muda escondido aparece parado, e o que
+ *   estava no meio termina de uma vez quando a aba volta (quem foi jogar não volta para um replay).
  */
 
 /** Com "reduzir movimento" ligado no sistema, nada se move: só aparece e some. */
@@ -17,7 +18,21 @@ gsap.matchMedia().add({ reduce: "(prefers-reduced-motion: reduce)", full: "(pref
   reduced = !!ctx.conditions?.reduce;
 });
 
-const syncVisibility = () => (document.hidden ? gsap.globalTimeline.pause() : gsap.globalTimeline.resume());
+function syncVisibility() {
+  if (document.hidden) {
+    gsap.globalTimeline.pause();
+    return;
+  }
+  // O que ficou no meio vai direto para o fim (cada um chama seu onComplete e limpa o que criou).
+  // Uma chamada adiada que termina pode criar animações novas: elas também vão para o fim.
+  for (let pass = 0; pass < 3; pass++) {
+    const left = gsap.globalTimeline.getChildren(false, true, true);
+    if (!left.length) break;
+    for (const anim of left) anim.progress(1);
+  }
+  for (const layer of document.querySelectorAll("[data-fx]")) layer.replaceChildren();
+  gsap.globalTimeline.resume();
+}
 document.addEventListener("visibilitychange", syncVisibility);
 syncVisibility();
 
@@ -52,15 +67,19 @@ function center(el: Element) {
  * vira no caminho (menos a virada do dealer, que chega de costas).
  */
 function deal(cards: { el: Element; down: boolean }[], shoe: Element | null) {
-  if (!cards.length) return;
+  /** Quando a última carta de cada mão (ou do dealer) pousa, em segundos a partir de agora. */
+  const lands = new Map<Element, number>();
+  if (!cards.length) return lands;
   // Lê todas as posições antes de escrever qualquer estilo: uma medição só, sem refazer o layout a cada carta.
   const from = shoe ? center(shoe) : null;
   const spots = cards.map(({ el }) => center(el));
   cards.forEach(({ el, down }, i) => {
-    const delay = i * 0.13;
+    const delay = reduced ? 0 : i * 0.13;
+    const group = el.closest("[data-hand], [data-dealer]");
+    if (group) lands.set(group, delay + (reduced || !from ? FADE : 0.57));
     play("card", delay);
     if (reduced || !from) {
-      fadeIn(el, reduced ? 0 : delay);
+      fadeIn(el, delay);
       return;
     }
     const dx = from.x - spots[i]!.x;
@@ -85,6 +104,7 @@ function deal(cards: { el: Element; down: boolean }[], shoe: Element | null) {
       if (inner) tl.add(flipTween(inner, 0.32), 0.1);
     }
   });
+  return lands;
 }
 
 /** Giro da carta: de costas (180°) para de frente (0°). */
@@ -218,53 +238,79 @@ function cardsOf(view: TableView) {
  */
 export function useTableMotion(root: RefObject<HTMLElement | null>, view: TableView | null) {
   const prev = useRef<TableView | null>(null);
+  // Tudo o que a mesa anima fica num contexto do GSAP: ao fechar a mesa, revert() para e desfaz.
+  const ctx = useRef<gsap.Context | null>(null);
+  useLayoutEffect(() => {
+    const c = gsap.context(() => {}, root.current ?? undefined);
+    ctx.current = c;
+    return () => c.revert();
+  }, []);
   useLayoutEffect(() => {
     const before = prev.current;
     prev.current = view;
     const el = root.current;
-    if (!before || !view || !el) return;
-    const q = (sel: string) => el.querySelector(`[${sel}]`);
-    const layer = el.querySelector<HTMLElement>("[data-fx]");
-    const newRound = before.round !== view.round;
-
-    // Cartas: novas voam do sapato; a do dealer que era virada gira.
-    const old = new Map(newRound ? [] : cardsOf(before).map((c) => [c.key, c.card]));
-    const dealt: { el: Element; down: boolean }[] = [];
-    for (const { key, card } of cardsOf(view)) {
-      const node = q(`data-card="${key}"`);
-      if (!node) continue;
-      const was = old.get(key);
-      if (was === undefined || (was !== null && was !== card)) dealt.push({ el: node, down: card === null });
-      else if (was === null && card !== null) reveal(node);
-    }
-    deal(dealt, q("data-shoe"));
-
-    const dealer = q("data-dealer-cards");
-    if (dealer && view.dealer.total !== null && view.dealer.total > 21 && !(before.dealer.total! > 21)) shake(dealer);
-
-    view.seats.forEach((seat, s) => {
-      if (!seat) return;
-      const was = before.seats[s]?.account === seat.account ? before.seats[s] : null;
-      const chips = q(`data-chips="${s}"`);
-      if (seat.bet && !was?.bet && chips) stack(chips);
-      seat.hands.forEach((hand, h) => {
-        const prevHand = newRound ? undefined : was?.hands[h];
-        const node = q(`data-hand="${s}-${h}"`);
-        if (!node) return;
-        if (hand.result && !prevHand?.result) {
-          if (hand.result === "bust") shake(node);
-          if (hand.result === "blackjack") sparkle(node, layer);
-        }
-        // Pagamento: fichas vêm do dealer para quem ganhou e vão para a banca de quem perdeu.
-        if (hand.paid !== undefined && prevHand?.paid === undefined && chips && dealer) {
-          if (hand.paid > hand.bet) fly(dealer, chips, layer, "#e3c47d");
-          else if (hand.paid === 0) fly(chips, dealer, layer, "#b8322a");
-        }
-      });
-      const streak = q(`data-streak="${s}"`);
-      if (streak && seat.streak >= 2 && seat.streak > (was?.streak ?? 0)) pop(streak);
-    });
+    // Aba escondida: a mesa só fica no estado novo, parada. Nada entra na fila para tocar depois.
+    if (!before || !view || !el || document.hidden) return;
+    ctx.current?.add(() => animate(el, before, view));
   }, [view]);
+}
+
+/** As animações de uma mudança da mesa, de `before` para `view`. */
+function animate(el: HTMLElement, before: TableView, view: TableView) {
+  const q = (sel: string) => el.querySelector(`[${sel}]`);
+  const layer = el.querySelector<HTMLElement>("[data-fx]");
+  const newRound = before.round !== view.round;
+  /** Roda `fn` depois de `delay` segundos (na hora, se for 0). Pausa junto com a aba. */
+  const later = (delay: number, fn: () => void) => (delay > 0 ? gsap.delayedCall(delay, fn) : fn());
+
+  // Cartas: novas voam do sapato; a do dealer que era virada gira.
+  const old = new Map(newRound ? [] : cardsOf(before).map((c) => [c.key, c.card]));
+  const dealt: { el: Element; down: boolean }[] = [];
+  for (const { key, card } of cardsOf(view)) {
+    const node = q(`data-card="${key}"`);
+    if (!node) continue;
+    const was = old.get(key);
+    if (was === undefined || (was !== null && was !== card)) dealt.push({ el: node, down: card === null });
+    else if (was === null && card !== null) reveal(node);
+  }
+  const lands = deal(dealt, q("data-shoe"));
+  // Totais e resultados só aparecem quando a última carta da mão pousa.
+  for (const [group, at] of lands) {
+    for (const badge of group.querySelectorAll("[data-badge]")) {
+      move(badge, { opacity: 0 }, { opacity: 1, duration: 0.2, delay: at, ease: "none" });
+    }
+  }
+  const landed = (group: Element | null) => (group && lands.get(group)) || 0;
+  const last = Math.max(0, ...lands.values());
+
+  const dealer = q("data-dealer-cards");
+  if (dealer && view.dealer.total !== null && view.dealer.total > 21 && !(before.dealer.total! > 21)) {
+    later(landed(q("data-dealer")), () => shake(dealer));
+  }
+
+  view.seats.forEach((seat, s) => {
+    if (!seat) return;
+    const was = before.seats[s]?.account === seat.account ? before.seats[s] : null;
+    const chips = q(`data-chips="${s}"`);
+    // A aposta da rodada anterior fica na vista até a próxima: aposta nova é a que não havia ou a de outra rodada.
+    if (seat.bet && (!was?.bet || newRound) && chips) stack(chips);
+    seat.hands.forEach((hand, h) => {
+      const prevHand = newRound ? undefined : was?.hands[h];
+      const node = q(`data-hand="${s}-${h}"`);
+      if (!node) return;
+      if (hand.result && !prevHand?.result) {
+        if (hand.result === "bust") later(landed(node), () => shake(node));
+        if (hand.result === "blackjack") later(landed(node), () => sparkle(node, layer));
+      }
+      // Pagamento: fichas vêm do dealer para quem ganhou e vão para a banca de quem perdeu.
+      if (hand.paid !== undefined && prevHand?.paid === undefined && chips && dealer) {
+        if (hand.paid > hand.bet) later(last, () => fly(dealer, chips, layer, "#e3c47d"));
+        else if (hand.paid === 0) later(last, () => fly(chips, dealer, layer, "#b8322a"));
+      }
+    });
+    const streak = q(`data-streak="${s}"`);
+    if (streak && seat.streak >= 2 && seat.streak > (was?.streak ?? 0)) later(last, () => pop(streak));
+  });
 }
 
 /** Uma ficha jogada do botão até o campo da aposta (na barra de apostas). */

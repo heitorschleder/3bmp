@@ -108,13 +108,19 @@ function tilt(e: PointerEvent) {
   el.style.setProperty("--sheen", `${(x * 70).toFixed(0)}%`);
 }
 
+/** O mouse saiu: a carta volta reta. */
+function untilt(e: PointerEvent) {
+  const el = e.currentTarget as HTMLElement;
+  for (const v of ["--tilt-x", "--tilt-y", "--sheen"]) el.style.removeProperty(v);
+}
+
 /**
  * Uma carta com as duas faces: `null` é a carta virada do dealer, que mostra o verso com o brasão.
  * Quando a carta é revelada, a animação gira `.card-inner` (veja motion.ts).
  */
 export function Card({ card, size = "md" }: { card: CardData | null; size?: keyof typeof SIZE }) {
   return (
-    <span class={`card relative inline-block shrink-0 align-top ${SIZE[size]}`} onPointerMove={tilt}>
+    <span class={`card relative inline-block shrink-0 align-top ${SIZE[size]}`} onPointerMove={tilt} onPointerLeave={untilt}>
       {/* O texto da carta, para leitores de tela (e para a e2e achar "10♥"). */}
       <span class="sr-only">{card ? `${card.r}${card.s}` : "Carta virada"}</span>
       <span aria-hidden class="card-tilt block size-full">

@@ -39,7 +39,7 @@ export default function Table({ room }: { room: RoomClient }) {
   const root = useRef<HTMLElement>(null);
   useTableMotion(root, table);
   if (!table) {
-    return <section aria-label="Mesa de blackjack" class="p-4 text-muted-foreground">Abrindo a mesa…</section>;
+    return <section ref={root} aria-label="Mesa de blackjack" class="p-4 text-muted-foreground">Abrindo a mesa…</section>;
   }
   const mine = table.seats.findIndex((seat) => seat?.account === me);
   const seated = mine >= 0;
@@ -108,14 +108,14 @@ export default function Table({ room }: { room: RoomClient }) {
 function Dealer({ table }: { table: TableView }) {
   const { cards, total: points } = table.dealer;
   return (
-    <div role="group" aria-label="Dealer" class="flex flex-col items-center gap-1.5 pt-5">
+    <div role="group" aria-label="Dealer" data-dealer class="flex flex-col items-center gap-1.5 pt-5">
       <p class="font-display text-sm tracking-[0.2em] text-white/50">DEALER</p>
       <div data-dealer-cards class="flex min-h-[76px] items-center">
         {cards.length ? cards.map((card, i) => <span key={i} data-card={`d-${i}`} class={i ? "-ml-6" : ""}><Card card={card} size="lg" /></span>)
           : <span class="h-[76px] w-[54px] rounded-[6px] border border-dashed border-white/15" />}
       </div>
       {points !== null && (
-        <span class="rounded-full bg-black/50 px-2.5 font-display text-lg tabular-nums text-white">
+        <span data-badge class="rounded-full bg-black/50 px-2.5 font-display text-lg tabular-nums text-white">
           {points > 21 ? `${points}, estourou` : points}
         </span>
       )}
@@ -168,7 +168,7 @@ function Seat({ room, table, seat, index, nick, mine }: {
                   <span key={c} data-card={`s${index}-${h}-${c}`} class={c ? (hand.cards.length > 4 ? "-ml-8" : "-ml-7") : ""}><Card card={card} /></span>
                 ))}
               </div>
-              <div class="flex items-center gap-1">
+              <div data-badge class="flex items-center gap-1">
                 <span class="rounded-full bg-black/55 px-2 font-display text-base tabular-nums text-white">{total(hand.cards)}</span>
                 {hand.result && (
                   <span class={`whitespace-nowrap rounded-full px-2 font-display text-sm tracking-wide ${RESULTS[hand.result][1]}`}>

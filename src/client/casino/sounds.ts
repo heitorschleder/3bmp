@@ -12,6 +12,7 @@ let noise: AudioBuffer | null = null;
 
 // O navegador só deixa tocar depois de um gesto: o AudioContext nasce no primeiro clique ou tecla.
 const wake = () => {
+  if (!sounds.value) return;
   try {
     ctx ??= new AudioContext();
     void ctx.resume();
@@ -93,7 +94,7 @@ const SOUNDS: Record<CasinoSound, (c: AudioContext, t: number) => void> = {
 
 /** Toca um som da mesa daqui a `delay` segundos. Em silêncio se os sons estão desligados ou ainda não houve gesto. */
 export function play(kind: CasinoSound, delay = 0) {
-  if (!sounds.value || !ctx || ctx.state !== "running") return;
+  if (!sounds.value || !ctx || ctx.state !== "running" || document.hidden) return;
   try {
     SOUNDS[kind](ctx, ctx.currentTime + 0.01 + delay);
     (globalThis as { casinoSounds?: string[] }).casinoSounds?.push(kind);
