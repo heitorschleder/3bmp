@@ -47,7 +47,7 @@
 
 ---
 
-### Tarefa 1: regras puras do blackjack
+### Task 1: regras puras do blackjack
 
 **Arquivos:**
 - Criar: `src/shared/blackjack.ts`
@@ -106,7 +106,7 @@ export const PAIR_LABEL: Record<PairKind, string>; export const THREE_LABEL: Rec
 - [ ] **Passo 4:** os testes passam e `npm run typecheck` passa.
 - [ ] **Passo 5:** commit com a mensagem "Cassino: regras puras do blackjack".
 
-### Tarefa 2: sapato
+### Task 2: sapato
 
 **Arquivos:**
 - Criar: `src/worker/casino/shoe.ts`
@@ -134,7 +134,7 @@ export const PAIR_LABEL: Record<PairKind, string>; export const THREE_LABEL: Rec
 - [ ] **Passo 4:** os testes passam.
 - [ ] **Passo 5:** commit com a mensagem "Cassino: sapato".
 
-### Tarefa 3: carteiras, ranking e temporadas
+### Task 3: carteiras, ranking e temporadas
 
 **Arquivos:**
 - Criar: `src/worker/casino/wallets.ts`
@@ -196,7 +196,7 @@ export const PAIR_LABEL: Record<PairKind, string>; export const THREE_LABEL: Rec
 - [ ] **Passo 4:** os testes passam.
 - [ ] **Passo 5:** commit com a mensagem "Cassino: carteiras, ranking e temporadas".
 
-### Tarefa 4: poder "Gerenciar cassino"
+### Task 4: poder "Gerenciar cassino"
 
 **Arquivos:**
 - Modificar: `src/shared/powers.ts`, `src/worker/people.ts` (construtor), `README.md` (tabela de poderes).
@@ -210,7 +210,7 @@ export const PAIR_LABEL: Record<PairKind, string>; export const THREE_LABEL: Rec
 - [ ] **Passo 4:** os testes passam. A tela de cargos mostra o poder novo sozinha, porque usa `POWER_LABELS`.
 - [ ] **Passo 5:** commit com a mensagem "Poder Gerenciar cassino".
 
-### Tarefa 5: a mesa (máquina de estados)
+### Task 5: a mesa (máquina de estados)
 
 **Arquivos:**
 - Criar: `src/worker/casino/table.ts`
@@ -274,7 +274,7 @@ export const PAIR_LABEL: Record<PairKind, string>; export const THREE_LABEL: Rec
 - [ ] **Passo 4:** os testes passam.
 - [ ] **Passo 5:** commit com a mensagem "Cassino: mesa".
 
-### Tarefa 6: a mesa dentro da sala (servidor e protocolo)
+### Task 6: a mesa dentro da sala (servidor e protocolo)
 
 **Arquivos:**
 - Criar: `src/worker/casino/index.ts`, com a classe `Casino` que junta `Table`, `Wallets`, a gravação e os títulos.
@@ -334,7 +334,7 @@ export const PAIR_LABEL: Record<PairKind, string>; export const THREE_LABEL: Rec
 - [ ] **Passo 4:** `npx vitest run` e `npm run typecheck` passam. A e2e antiga continua "Tudo certo.".
 - [ ] **Passo 5:** commit com a mensagem "Cassino: mesa na sala".
 
-### Tarefa 7: estado no cliente e entrada na sala
+### Task 7: estado no cliente e entrada na sala
 
 **Arquivos:**
 - Modificar:
@@ -356,7 +356,7 @@ export const PAIR_LABEL: Record<PairKind, string>; export const THREE_LABEL: Rec
 - [ ] **Passo 4:** a e2e passa. Com `npx vite build`, `grep -L gsap dist/client/assets/index-*.js` lista o chunk principal, ou seja, o chunk principal não contém o GSAP.
 - [ ] **Passo 5:** commit com a mensagem "Cassino: entrada na sala e aba da mesa".
 
-### Tarefa 8: tela da mesa (layout, apostas, banca, ranking)
+### Task 8: tela da mesa (layout, apostas, banca, ranking)
 
 Antes de desenhar, use a skill frontend-design.
 
@@ -397,7 +397,7 @@ Antes de desenhar, use a skill frontend-design.
   Depois, rodar a e2e completa.
 - [ ] **Passo 6:** commit com a mensagem "Cassino: tela da mesa, banca e ranking".
 
-### Tarefa 9: cartas, animações e sons
+### Task 9: cartas, animações e sons
 
 **Arquivos:**
 - Criar em `src/client/casino/`:
@@ -418,7 +418,7 @@ Antes de desenhar, use a skill frontend-design.
 - [ ] **Passo 4:** a e2e completa passa.
 - [ ] **Passo 5:** commit com a mensagem "Cassino: cartas, animações e sons".
 
-### Tarefa 10: fechamento
+### Task 10: fechamento
 
 **Arquivos:**
 - Modificar: `README.md` (seção Cassino, com regras, pagamentos, fichas, temporadas e poder) e `e2e/run.ts`.
