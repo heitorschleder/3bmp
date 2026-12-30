@@ -1,4 +1,4 @@
-import { GavelIcon, HashIcon, XIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, MonitorIcon, PhoneOffIcon, Volume2Icon } from "lucide-react";
+import { GavelIcon, HashIcon, XIcon, HeadphoneOffIcon, HeadphonesIcon, MessageSquareIcon, MicIcon, MicOffIcon, MonitorIcon, PhoneOffIcon, SpadeIcon, Volume2Icon } from "lucide-react";
 import { useEffect, useState } from "preact/hooks";
 import { Avatar, TagDots, UserCard, VoiceSettings, targetOf } from "./People";
 import { SearchButton } from "./Search";
@@ -9,6 +9,7 @@ import { POWERS, may, roleColor } from "../../shared/powers";
 import { signal } from "@preact/signals";
 import { toast } from "sonner";
 import type { RoomClient } from "../room";
+import { openCasino } from "../casino/open";
 
 /** Canais da sala, no estilo do Discord: o de texto abre o chat, e um de voz entra nele. */
 export function VoicePanel({ room }: { room: RoomClient }) {
@@ -45,6 +46,7 @@ export function VoicePanel({ room }: { room: RoomClient }) {
             me={me} speaking={speaking} room={room} />
         ))}
         <Jail room={room} />
+        <Casino room={room} />
       </ul>
       </div>
 
@@ -105,6 +107,21 @@ function moveTo(room: RoomClient, peer: Peer, channel: VoiceChannel) {
   room.request("move", { account: peer.id, channel }).then(
     () => toast.success(`${peer.nick} foi para ${channel}`),
     (e) => toast.error(e instanceof Error ? e.message : "Não deu para mover"),
+  );
+}
+
+/** A entrada do Cassino: abre a mesa no centro e conta quem está sentado. */
+function Casino({ room }: { room: RoomClient }) {
+  const seated = room.casino.value?.seats.filter(Boolean).length ?? 0;
+  return (
+    <li class="grid" aria-label="Cassino">
+      <button type="button" onClick={openCasino}
+        class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent">
+        <SpadeIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        Cassino
+        {seated > 0 && <span class="ml-auto text-xs text-muted-foreground tabular-nums">{seated}</span>}
+      </button>
+    </li>
   );
 }
 

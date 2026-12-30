@@ -660,6 +660,18 @@ try {
   await bannerText(beto, "GG pessoal").waitFor();
   console.log("  ok  depois vem o de Caio, na ordem");
 
+  console.log("Cassino");
+  const table = ana.getByRole("region", { name: "Mesa de blackjack" });
+  await ana.getByRole("listitem", { name: "Cassino", exact: true }).getByRole("button").click();
+  await table.waitFor();
+  // No celular as abas do centro somem, menos com a mesa aberta.
+  await ana.setViewportSize({ width: 390, height: 800 });
+  await ana.getByRole("tab", { name: "Mesa" }).waitFor();
+  await ana.setViewportSize({ width: 1280, height: 800 });
+  await ana.getByRole("button", { name: "Fechar a mesa" }).click();
+  await table.waitFor({ state: "detached" });
+  console.log("  ok  Cassino: a mesa abre no centro pela lista, com aba própria também no celular, e fecha");
+
   console.log("Cargos e moderação");
   const cardOf = (page: Page, nick: string) => page.getByRole("dialog", { name: `Cartão de ${nick}` });
   const openCard = async (page: Page, nick: string) => {

@@ -1,4 +1,4 @@
-import { ActivityIcon, HashIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, LogOutIcon, MonitorIcon, MonitorUpIcon, MonitorXIcon, UsersIcon, UsersRoundIcon, XIcon } from "lucide-react";
+import { ActivityIcon, HashIcon, LinkIcon, MegaphoneIcon, MessageSquareIcon, LogOutIcon, MonitorIcon, MonitorUpIcon, MonitorXIcon, SpadeIcon, UsersIcon, UsersRoundIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,8 @@ import { Banner, BannerDialog } from "./Banner";
 import { ChatPanel, channelLabel } from "./ChatPanel";
 import { MemberList } from "./Members";
 import { Unread, VoicePanel } from "./VoicePanel";
+import { CasinoLazy } from "./CasinoLazy";
+import { casinoAsked, casinoOpen } from "../casino/open";
 
 const canShare = !!navigator.mediaDevices?.getDisplayMedia;
 // Em tela de pé (monitor girado), até três telas ficam uma embaixo da outra para aproveitar a altura.
@@ -59,9 +61,17 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
     localStorage.setItem("membersOpen", members ? "0" : "1");
     setMembers(!members);
   };
-  // O centro mostra uma coisa por vez: as telas ou o chat aberto.
-  const [view, setView] = useState<"screens" | "chat">("screens");
-  useLayoutEffect(() => setView(chatChannel ? "chat" : "screens"), [chatChannel]);
+  // O centro mostra uma coisa por vez: as telas, o chat aberto ou a mesa do Cassino.
+  const casino = casinoOpen.value;
+  const [view, setView] = useState<"screens" | "chat" | "casino">(casino ? "casino" : "screens");
+  // Fechar o chat não tira a mesa da frente.
+  useLayoutEffect(() => setView((v) => (chatChannel ? "chat" : v === "chat" ? "screens" : v)), [chatChannel]);
+  const asked = casinoAsked.value;
+  const lastAsked = useRef(asked);
+  useLayoutEffect(() => {
+    if (asked !== lastAsked.current) setView("casino");
+    lastAsked.current = asked;
+  }, [asked]);
   const watching = (sharing === "off" ? 0 : 1) + watchers.size;
   // Tela em foco (id de quem compartilha): ocupa o centro, e as outras viram miniaturas embaixo.
   const [focusOn, setFocusOn] = useState<string | null>(null);
@@ -173,7 +183,10 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
   const closed = peers.filter((p) => p.id !== me && p.share && !watchers.has(p.id));
   const tiles = open.length + closed.length + (sharing === "off" ? 0 : 1);
   const nickOf = (id: string) => peers.find((p) => p.id === id)?.nick ?? "Alguém";
-  const chatShown = !!chatChannel && (view === "chat" || tiles === 0);
+  const at = view === "casino" && !casino ? "screens" : view;
+  const chatShown = !!chatChannel && (at === "chat" || (tiles === 0 && at !== "casino"));
+  // Sem telas nem chat, a mesa aberta ocupa o centro.
+  const casinoShown = casino && (at === "casino" || (tiles === 0 && !chatShown));
   const toggleChat = () => {
     if (chatShown) room.chat.show(null);
     else if (chatChannel) setView("chat");
@@ -191,17 +204,33 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
         <VoicePanel room={room} />
       </div>
       <div class="flex min-h-0 flex-col">
-      {chatChannel && tiles > 0 && (
-        <div role="tablist" aria-label="O que ver" class="flex gap-1 border-b bg-card px-2 pt-2 max-md:hidden">
-          <CenterTab selected={!chatShown} onSelect={() => setView("screens")}>
-            <MonitorIcon />Telas <span class="tabular-nums text-muted-foreground">({tiles})</span>
-          </CenterTab>
-          <CenterTab selected={chatShown} onSelect={() => setView("chat")}>
-            <HashIcon />{channelLabel(chatChannel, room)}
-          </CenterTab>
+      {/* Com a mesa aberta as abas aparecem sempre (até no celular): é nelas que se fecha a mesa. */}
+      {(casino || (chatChannel && tiles > 0)) && (
+        <div role="tablist" aria-label="O que ver" class={`flex gap-1 border-b bg-card px-2 pt-2 ${casino ? "" : "max-md:hidden"}`}>
+          {tiles > 0 && (
+            <CenterTab selected={!chatShown && !casinoShown} onSelect={() => setView("screens")}>
+              <MonitorIcon />Telas <span class="tabular-nums text-muted-foreground">({tiles})</span>
+            </CenterTab>
+          )}
+          {chatChannel && (
+            <CenterTab selected={chatShown} onSelect={() => setView("chat")}>
+              <HashIcon />{channelLabel(chatChannel, room)}
+            </CenterTab>
+          )}
+          {casino && (
+            <div class="flex items-center gap-0.5">
+              <CenterTab selected={casinoShown} onSelect={() => setView("casino")}>
+                <SpadeIcon />Mesa
+              </CenterTab>
+              <button type="button" aria-label="Fechar a mesa" title="Fechar a mesa" onClick={() => (casinoOpen.value = false)}
+                class="grid size-6 place-items-center rounded text-muted-foreground hover:bg-accent hover:text-foreground">
+                <XIcon className="size-3.5" aria-hidden />
+              </button>
+            </div>
+          )}
         </div>
       )}
-      <main hidden={chatShown}
+      <main hidden={chatShown || casinoShown}
         style={focused ? { gridTemplateColumns: `repeat(${tiles - 1}, minmax(0, 1fr))`, gridTemplateRows: "minmax(0, 1fr) 9rem" } : undefined}
         class={focused ? "grid min-h-0 flex-1 gap-2 overflow-hidden p-2" : `grid min-h-0 flex-1 auto-rows-[minmax(14rem,1fr)] gap-2 overflow-y-auto p-2 sm:auto-rows-[minmax(0,1fr)] ${columns}`}>
         {open.map((w) => (
@@ -227,6 +256,10 @@ export function RoomView({ room, onLeave, onRejoin }: { room: RoomClient; onLeav
         )}
       </main>
       {chatShown && <ChatPanel room={room} channel={chatChannel} />}
+      {casino && (
+        // Continua montada atrás das outras abas.
+        <div hidden={!casinoShown} class="flex min-h-0 flex-1 flex-col"><CasinoLazy room={room} /></div>
+      )}
       </div>
       {members && (
         // No celular a lista abre por cima, encostada à direita.

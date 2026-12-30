@@ -1,7 +1,7 @@
 import { batch, computed, signal, type ReadonlySignal } from "@preact/signals";
 import {
   CLOSE_FULL, CLOSE_KICKED, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT,
-  TEXT_CHANNEL, isDm, type Account, type Banner, type ChatMessage, type IceServer, type Layer, type Peer, type ServerMessage, type Tag, type UsageStatus,
+  TEXT_CHANNEL, isDm, type Account, type Banner, type ChatMessage, type IceServer, type Layer, type Peer, type Ranking, type ServerMessage, type TableView, type Tag, type UsageStatus,
 } from "../shared/protocol";
 import { actorOf } from "../shared/powers";
 import { findMentions } from "../shared/mentions";
@@ -48,6 +48,9 @@ export class RoomClient {
   /** Tags da sala e de quem é cada uma (chave: id da conta). */
   readonly tags = signal<{ tags: Tag[]; assigned: Record<string, number[]> }>({ tags: [], assigned: {} });
   readonly banner = signal<Banner>({ current: null, queued: 0 });
+  /** A mesa do Cassino e o ranking da temporada, como a sala mandou por último. */
+  readonly casino = signal<TableView | null>(null);
+  readonly ranking = signal<Ranking | null>(null);
   /** Todas as contas do grupo, com e sem login. */
   readonly accounts = signal<Account[]>([]);
   readonly account: ReadonlySignal<Account>;
@@ -350,6 +353,11 @@ export class RoomClient {
         : msg.channel ? "" : "Você foi tirado do canal de voz.";
     } else if (msg.t === "tags") {
       this.tags.value = { tags: msg.tags, assigned: msg.assigned };
+    } else if (msg.t === "casino") {
+      batch(() => {
+        this.casino.value = msg.table;
+        this.ranking.value = msg.ranking;
+      });
     } else if (msg.t === "banner") {
       // Trombeta só para aviso que entra no ar com a pessoa já na sala, não para o que já estava.
       const id = msg.banner.current?.id;
