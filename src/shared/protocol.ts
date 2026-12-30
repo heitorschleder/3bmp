@@ -219,6 +219,22 @@ export interface Requests {
   history: { in: { channel: ChatChannel; before: number }; out: { messages: ChatMessage[]; more: boolean } };
   /** Bytes de vídeo recebidos desde o último relatório; devolve o total do mês. */
   usage: { in: { bytes: number }; out: UsageStatus };
+  /** Cassino: senta numa cadeira (0 a 6) ou levanta (no meio da rodada, sai no pagamento). */
+  casinoSit: { in: { seat: number }; out: {} };
+  casinoStand: { in: {}; out: {} };
+  /** Aposta principal e laterais (Perfect Pairs e 21+3; 0 para não apostar). */
+  casinoBet: { in: { main: number; pairs: number; three: number }; out: {} };
+  casinoInsurance: { in: { take: boolean }; out: {} };
+  casinoAct: { in: { action: Action }; out: {} };
+  /** Pede 1.000 fichas emprestadas, ou paga 1.000 da dívida. */
+  casinoLoan: { in: {}; out: {} };
+  casinoRepay: { in: {}; out: {} };
+  /** Zera a dívida de alguém. Poder Gerenciar cassino. */
+  casinoForgive: { in: { account: string }; out: {} };
+  /** Nova temporada: na hora, ou ao fim da rodada em andamento. Poder Gerenciar cassino. */
+  casinoSeason: { in: {}; out: {} };
+  /** Campeões e PASPALHOs das temporadas que acabaram, da mais nova para a mais antiga. */
+  casinoHall: { in: {}; out: { hall: HallEntry[] } };
 }
 
 /** Tráfego do mês em bytes. `resets` é a data (AAAA-MM-DD, UTC) em que volta a zero. */
@@ -313,6 +329,8 @@ export type ServerMessage =
   /** Tags da sala e de quem é cada uma (chave: id da conta). */
   | { t: "tags"; tags: Tag[]; assigned: Record<string, number[]> }
   | { t: "banner"; banner: Banner }
+  /** A mesa do Cassino e o ranking: ao entrar e depois de cada mudança. */
+  | { t: "casino"; table: TableView; ranking: Ranking }
   | { t: "res"; n: number; data: unknown }
   | { t: "err"; n: number; error: string };
 

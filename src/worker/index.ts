@@ -28,6 +28,8 @@ export interface Env {
   TURN_KEY_SECRET?: string;
   /** Chave da API do Klipy, para links do Klipy virarem GIF no chat. Opcional. */
   KLIPY_API_KEY?: string;
+  /** Só em desenvolvimento e testes: sapato viciado do Cassino ("A♠,10♥,K♦", na ordem de saída). Nunca é definida no deploy. */
+  CASINO_SHOE?: string;
   /** Só em desenvolvimento: aponta para o SFU local. */
   SFU_URL?: string;
 }

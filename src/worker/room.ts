@@ -7,6 +7,7 @@ import {
 } from "../shared/protocol";
 import { POWERS, may } from "../shared/powers";
 import { Accounts, SESSION_MS, sameSecret } from "./accounts";
+import { Casino, type CasinoOp } from "./casino";
 import { Chat } from "./chat";
 import type { Env } from "./index";
 import { People } from "./people";
@@ -35,6 +36,7 @@ export class Room extends DurableObject<Env> {
   private chat: Chat;
   private people: People;
   private accounts: Accounts;
+  private casino: Casino;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -42,17 +44,52 @@ export class Room extends DurableObject<Env> {
     this.chat = new Chat(ctx.storage.sql);
     this.people = new People(ctx.storage.sql);
     this.accounts = new Accounts(ctx.storage.sql);
+    this.casino = new Casino(ctx.storage.sql, env.CASINO_SHOE, () => this.accounts.all());
   }
 
-  /** O aviso do banner acabou: passa para o próximo da fila. */
+  /** O aviso do banner acabou (passa para o próximo da fila) ou venceu um prazo da mesa do Cassino. */
   override async alarm() {
+    const wake = this.casino.wake();
+    const { announce } = this.casino.tick(Date.now());
+    for (const text of announce) this.people.postSystem(text);
     await this.showBanner();
+    if (wake !== null && wake <= Date.now()) this.broadcastCasino();
   }
 
   private async showBanner() {
     const { banner, wake } = this.people.advance();
-    if (wake) await this.ctx.storage.setAlarm(wake);
+    // O alarme é um só para o banner e para a mesa: vale o que vencer primeiro.
+    const next = [wake, this.casino.wake()].filter((w): w is number => w !== null);
+    if (next.length) await this.ctx.storage.setAlarm(Math.max(Date.now(), Math.min(...next)));
     for (const [ws] of this.members()) send(ws, { t: "banner", banner });
+  }
+
+  /** Depois de cada pedido do Cassino, mesmo recusado: anúncios no banner, a mesa para todos e o próximo prazo. */
+  private async casinoChanged(announce: string[]) {
+    for (const text of announce) this.people.postSystem(text);
+    if (announce.length) await this.showBanner();
+    else {
+      const wake = this.casino.wake();
+      const current = await this.ctx.storage.getAlarm();
+      if (wake !== null && (current === null || wake < current)) await this.ctx.storage.setAlarm(Math.max(Date.now(), wake));
+    }
+    this.broadcastCasino();
+  }
+
+  /** Roda o pedido na mesa e avisa a sala do que mudou, inclusive se o tick antes do pedido já mexeu na mesa. */
+  private async casinoDo(apply: () => { announce: string[] }) {
+    let announce: string[] = [];
+    try {
+      announce = apply().announce;
+    } finally {
+      await this.casinoChanged(announce);
+    }
+    return {};
+  }
+
+  private casinoOp<K extends CasinoOp>(op: K) {
+    return (ws: WebSocket, args: Requests[K]["in"]) =>
+      this.casinoDo(() => this.casino.handle(op, member(ws)!.id, args, Date.now()));
   }
 
   override async fetch(request: Request) {
@@ -166,6 +203,7 @@ export class Room extends DurableObject<Env> {
     send(ws, { t: "welcome", id, iceServers, usage: status, voiceIdleMinutes: Number(this.env.VOICE_IDLE_MINUTES) || 30 });
     send(ws, { t: "chat", replace: true, ...this.chat.recent(id) });
     send(ws, { t: "banner", banner: this.people.advance().banner });
+    send(ws, this.casinoMessage());
   }
 
   /** Arquivo para o chat ou foto de perfil. */
@@ -487,6 +525,8 @@ export class Room extends DurableObject<Env> {
       if (channel !== undefined && (on === true || !isVoiceChannel(channel))) throw new Error("Pedido inválido");
       if (account === member(ws)!.id) throw new Error("Você não pode mandar a si mesmo para a prisão");
       this.accounts.setJailed(account, on === true);
+      // Na prisão não se joga: levanta da mesa (com aposta em jogo, sai no pagamento).
+      if (on === true) await this.casinoDo(() => this.casino.stand(account, Date.now()));
       // A conta nova vai antes do aviso: quem é solto já entra na voz ao recebê-lo.
       this.broadcastAccounts();
       if (on === true) {
@@ -541,6 +581,10 @@ export class Room extends DurableObject<Env> {
       if (this.people.lastAdmin(account)) throw new Error("Precisa sobrar pelo menos um Admin");
       this.accounts.remove(account);
       this.people.forget(account);
+      await this.casinoDo(() => {
+        this.casino.remove(account);
+        return { announce: [] };
+      });
       this.disconnect(account, CLOSE_REMOVED, "conta removida");
       this.broadcastAccounts();
       this.broadcastTags();
@@ -562,6 +606,29 @@ export class Room extends DurableObject<Env> {
       if (typeof bytes !== "number" || !(bytes >= 0)) throw new Error("Pedido inválido");
       return bytes > 0 ? usage(this.env).add(bytes) : usage(this.env).status();
     },
+
+    casinoSit: async (ws, args) => {
+      if (this.accounts.get(member(ws)!.id)?.jailed) throw new Error("Na prisão não dá para sentar na mesa");
+      return this.casinoOp("casinoSit")(ws, args);
+    },
+    casinoStand: this.casinoOp("casinoStand"),
+    casinoBet: this.casinoOp("casinoBet"),
+    casinoInsurance: this.casinoOp("casinoInsurance"),
+    casinoAct: this.casinoOp("casinoAct"),
+    casinoLoan: this.casinoOp("casinoLoan"),
+    casinoRepay: this.casinoOp("casinoRepay"),
+
+    casinoForgive: async (ws, args) => {
+      this.check(ws, POWERS.CASINO);
+      return this.casinoOp("casinoForgive")(ws, args);
+    },
+
+    casinoSeason: async (ws) => {
+      this.check(ws, POWERS.CASINO);
+      return this.casinoDo(() => this.casino.requestSeason(member(ws)!.id));
+    },
+
+    casinoHall: async () => ({ hall: this.casino.hall() }),
   };
 
   /** Passou do teto do mês: ninguém começa a transmitir ou assistir até o ciclo virar. */
@@ -609,6 +676,15 @@ export class Room extends DurableObject<Env> {
   private broadcastAccounts() {
     const accounts = this.accounts.all();
     for (const [ws] of this.members()) send(ws, { t: "accounts", accounts });
+  }
+
+  private casinoMessage(): ServerMessage {
+    return { t: "casino", table: this.casino.view(), ranking: this.casino.ranking(this.accounts.all().map((a) => a.id)) };
+  }
+
+  private broadcastCasino() {
+    const msg = this.casinoMessage();
+    for (const [ws] of this.members()) send(ws, msg);
   }
 
   private broadcastTags() {

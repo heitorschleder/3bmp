@@ -185,6 +185,11 @@ export class People {
     return now + BANNER_COOLDOWN_MS;
   }
 
+  /** Aviso do próprio 3BMP (o Cassino): entra na fila normal, sem a espera de ninguém. */
+  postSystem(text: string) {
+    this.sql.exec(`INSERT INTO banner (who, nick, avatar, text) VALUES ('3bmp', '3BMP', NULL, ?)`, text);
+  }
+
   /** Derruba o aviso que está no ar; o próximo entra em `advance`. */
   drop() {
     this.sql.exec(`DELETE FROM banner WHERE until IS NOT NULL`);
