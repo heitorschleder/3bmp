@@ -8,7 +8,12 @@ export function AccountsDialog({ room, open, onOpenChange }: { room: RoomClient;
   const accounts = room.accounts.value;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto"
+        // No preact, o clique dentro do cartão (que vive num portal) não sobe pela árvore até a janela,
+        // e ela achava que era um clique fora e fechava.
+        onInteractOutside={(e) => {
+          if ((e.target as Element | null)?.closest?.("[data-radix-popper-content-wrapper]")) e.preventDefault();
+        }}>
         <DialogHeader>
           <DialogTitle>Contas</DialogTitle>
           <DialogDescription>

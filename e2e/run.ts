@@ -771,12 +771,27 @@ try {
 
   // Duda esqueceu a senha: Ana gera outra pela lista de contas, e Duda entra com ela.
   await ana.getByRole("button", { name: "Contas" }).click();
-  await ana.getByRole("list", { name: "Todas as contas" }).getByRole("button", { name: /^Duda/ }).click();
+  const contas = ana.getByRole("list", { name: "Todas as contas" });
+  const rename = async (from: string, to: string) => {
+    if (!(await cardOf(ana, from).count())) await contas.getByRole("button", { name: new RegExp(`^${from}(?![a-z])`) }).click();
+    const card = cardOf(ana, from);
+    // Espera o cartão terminar de abrir antes de digitar.
+    await card.getByRole("button", { name: "Gerar senha nova" }).click({ trial: true });
+    await card.getByLabel(`Apelido de ${from}`).fill(to);
+    await card.getByRole("button", { name: "Trocar apelido" }).click();
+    await contas.getByRole("button", { name: new RegExp(`^${to}(?![a-z])`) }).waitFor();
+  };
+  await rename("Duda", "Dudinha");
+  await rename("Dudinha", "Duda");
+  assert.equal(await cardOf(ana, "Duda").count(), 1, "o cartão e a janela de Contas continuam abertos");
+  console.log("  ok  Admin troca o apelido de outra conta");
   await cardOf(ana, "Duda").getByRole("button", { name: "Gerar senha nova" }).click();
   const fresh = await cardOf(ana, "Duda").locator("code").textContent();
   assert.match(fresh ?? "", /^[a-z2-9]{12}$/);
   await ana.keyboard.press("Escape");
-  await ana.keyboard.press("Escape");
+  await cardOf(ana, "Duda").waitFor({ state: "detached" });
+  await ana.getByRole("dialog", { name: "Contas" }).getByRole("button", { name: "Fechar" }).click();
+  await contas.waitFor({ state: "detached" });
   const duda2 = await open("Duda");
   await duda2.getByLabel("Usuário").fill("duda");
   await duda2.getByLabel("Senha", { exact: true }).fill(secret("Duda"));

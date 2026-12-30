@@ -22,7 +22,7 @@ export const POWER_LABELS: [bit: number, label: string, description: string][] =
   [POWERS.EDIT, "Editar mensagens", "Editar mensagens de outras pessoas"],
   [POWERS.DELETE, "Apagar mensagens", "Apagar mensagens de outras pessoas"],
   [POWERS.BANNER, "Avisos", "Mandar aviso sem esperar, furar a fila e derrubar o aviso no ar"],
-  [POWERS.ACCOUNTS, "Gerenciar contas", "Gerar senha nova e remover contas"],
+  [POWERS.ACCOUNTS, "Gerenciar contas", "Trocar o apelido, gerar senha nova e remover contas"],
 ];
 
 export interface Actor {

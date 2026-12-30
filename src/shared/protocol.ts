@@ -186,6 +186,8 @@ export interface Requests {
   react: { in: { id: number; emoji: string }; out: {} };
   /** Troca o apelido e/ou a foto (hash devolvido pelo envio em POST /api/avatars). */
   profile: { in: { nick?: string; avatar?: string | null }; out: {} };
+  /** Troca o apelido de outra conta (poder de gerenciar contas). */
+  rename: { in: { account: string; nick: string }; out: {} };
   /** Troca a própria senha. */
   password: { in: { current: string; next: string }; out: {} };
   tagCreate: { in: { name: string; color: string; perms: number }; out: { id: number } };

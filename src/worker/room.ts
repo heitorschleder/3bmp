@@ -513,6 +513,14 @@ export class Room extends DurableObject<Env> {
       return {};
     },
 
+    rename: async (ws, { account, nick }) => {
+      this.check(ws, POWERS.ACCOUNTS, account);
+      this.accounts.setNick(account, nick);
+      this.broadcastAccounts();
+      this.broadcast();
+      return {};
+    },
+
     resetPassword: async (ws, { account }) => {
       this.check(ws, POWERS.ACCOUNTS, account);
       const password = await this.accounts.resetPassword(account);

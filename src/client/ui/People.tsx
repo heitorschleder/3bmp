@@ -344,12 +344,18 @@ function Moderation({ room, account, peer }: { room: RoomClient; account: Accoun
   const target = targetOf(room, account.id);
   const can = (power: number) => may(actor, power, target);
   const [password, setPassword] = useState("");
+  const [nick, setNick] = useState(account.nick);
   const act = async (what: () => Promise<unknown>, done: string) => {
     try {
       await what();
       toast.success(done);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não deu certo");
+    }
+  };
+  const rename = () => {
+    if (nick.trim() && nick.trim() !== account.nick) {
+      void act(() => room.request("rename", { account: account.id, nick }), `Apelido trocado para ${nick.trim()}`);
     }
   };
   const move = can(POWERS.MOVE) && !!peer?.voice;
@@ -361,6 +367,17 @@ function Moderation({ room, account, peer }: { room: RoomClient; account: Accoun
   return (
     <section class="grid gap-2 border-t pt-3" aria-label="Moderação">
       <h3 class="text-xs text-muted-foreground">Moderação</h3>
+      {accounts && (
+        <form class="flex gap-2" onSubmit={(e) => {
+          e.preventDefault();
+          rename();
+        }}>
+          <Input value={nick} maxLength={NICK_MAX} aria-label={`Apelido de ${account.nick}`} className="h-8"
+            onInput={(e) => setNick(e.currentTarget.value)} />
+          {/* Sem desabilitar: o botão com foco desabilitado joga o foco para fora e fecha a janela de Contas. */}
+          <Button size="sm" type="submit" variant="secondary">Trocar apelido</Button>
+        </form>
+      )}
       {move && (
         <NativeSelect aria-label={`Mover ${account.nick} para`} size="sm" className="w-full" value=""
           onChange={(e) => {
