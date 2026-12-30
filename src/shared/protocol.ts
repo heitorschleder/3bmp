@@ -15,7 +15,7 @@ export interface ShareInfo {
 export const JAIL = "Prisão";
 
 /** Canais de voz de toda sala. */
-export const VOICE_CHANNELS = ["Geral", "Partida", "Conversa"] as const;
+export const VOICE_CHANNELS = ["Geral", "Partida", "Partida 2", "Partida 3", "Conversa"] as const;
 export type VoiceChannel = (typeof VOICE_CHANNELS)[number];
 export const isVoiceChannel = (v: unknown): v is VoiceChannel => VOICE_CHANNELS.includes(v as VoiceChannel);
 

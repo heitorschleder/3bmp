@@ -57,7 +57,7 @@ A conta é feita pelos navegadores, com 10% a mais para cobrir o que eles não v
 
 ### Canais de voz
 
-Toda sala tem os canais de voz Geral, Partida e Conversa, no estilo do Discord: clique para entrar, desligue o microfone ou pare de ouvir pelos botões do painel. A voz usa o mesmo SFU das telas, em Opus mono de até 40 kbps com DTX (quase nada no silêncio), e entra na conta do teto mensal.
+Toda sala tem os canais de voz Geral, Partida, Partida 2, Partida 3 e Conversa, no estilo do Discord: clique para entrar, desligue o microfone ou pare de ouvir pelos botões do painel. A voz usa o mesmo SFU das telas, em Opus mono de até 40 kbps com DTX (quase nada no silêncio), e entra na conta do teto mensal.
 
 Quem passa `VOICE_IDLE_MINUTES` (30 por padrão, no `wrangler.jsonc`) sem falar sai sozinho do canal, com um aviso um minuto antes. Microfone desligado conta como sem falar.
 

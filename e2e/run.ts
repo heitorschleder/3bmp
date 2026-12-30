@@ -351,7 +351,7 @@ try {
   await ana.getByRole("button", { name: /^Geral/ }).click();
   const heardBefore = (await chimes(ana)).length;
   await beto.getByRole("button", { name: /^Geral/ }).click();
-  await caio.getByRole("button", { name: /^Partida/ }).click();
+  await caio.getByRole("button", { name: "Partida", exact: true }).click();
   await ana.getByText("Conectado em Geral").waitFor();
   await caio.getByText("Conectado em Partida").waitFor();
   await until("Beto vê Ana e ele em Geral, e Caio em Partida", async () => ({
@@ -559,7 +559,7 @@ try {
   console.log("  ok  reações aparecem, somam e saem para todos");
 
   // Chat de um canal de voz é separado do bate-papo.
-  await ana.getByRole("button", { name: "Chat de Partida" }).click();
+  await ana.getByRole("button", { name: "Chat de Partida", exact: true }).click();
   await ana.getByLabel("Mensagem para chat de Partida").fill("bora uma?");
   await ana.getByLabel("Mensagem para chat de Partida").press("Enter");
   await caio.getByRole("button", { name: /^Chat de Partida, 1 mensagem nova/ }).waitFor();
@@ -719,7 +719,7 @@ try {
   }), (v) => v.partida.length === 1 && v.partida[0]!.includes("Caio") && v.hearing === 0);
   // Arrastar para outro canal também move, mas só para quem tem o poder Mover pessoas.
   const caioIn = (page: Page, channel: string) =>
-    page.getByRole("list", { name: `Em ${channel}` }).getByRole("listitem").filter({ hasText: "Caio" });
+    page.getByRole("list", { name: `Em ${channel}`, exact: true }).getByRole("listitem").filter({ hasText: "Caio" });
   assert.equal(await caioIn(beto, "Partida").getAttribute("draggable"), "false", "Beto (sem Mover pessoas) não arrasta");
   assert.equal(await caioIn(ana, "Partida").getAttribute("draggable"), "true");
   await caioIn(ana, "Partida").dragTo(ana.getByRole("button", { name: /^Conversa/ }));
