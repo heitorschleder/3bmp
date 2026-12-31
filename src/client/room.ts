@@ -1,4 +1,4 @@
-import { batch, computed, signal, type ReadonlySignal } from "@preact/signals";
+import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import {
   CLOSE_FULL, CLOSE_KICKED, CLOSE_REMOVED, CLOSE_REPLACED, CLOSE_SIGNED_OUT,
   TEXT_CHANNEL, isDm, type Account, type Banner, type ChatMessage, type IceServer, type Layer, type Peer, type Ranking, type ServerMessage, type TableView, type Tag, type UsageStatus,
@@ -96,6 +96,11 @@ export class RoomClient {
     document.addEventListener("keydown", this.hotkey);
     // No app para Windows o atalho vem do sistema, mesmo com o jogo em foco.
     this.offDesktop = desktop?.onHotkey(() => this.toggleMute()) ?? null;
+    // A bandeja do app acompanha as menções e mensagens privadas não lidas e o microfone.
+    this.offTray = desktop?.setTray ? effect(() => desktop!.setTray!({
+      attention: this.chat.attention.value,
+      muted: this.voice.channel.value ? this.voice.muted.value : null,
+    })) : null;
     this.meterTimer = window.setInterval(() => void this.meter(), METER_EVERY);
   }
 
@@ -103,6 +108,8 @@ export class RoomClient {
     document.removeEventListener("visibilitychange", this.visibility);
     document.removeEventListener("keydown", this.hotkey);
     this.offDesktop?.();
+    this.offTray?.();
+    desktop?.setTray?.({ attention: 0, muted: null });
     clearInterval(this.meterTimer);
     this.voice.leave();
     clearTimeout(this.hiddenTimer);
@@ -202,6 +209,7 @@ export class RoomClient {
   }
 
   private offDesktop: (() => void) | null = null;
+  private offTray: (() => void) | null = null;
 
   /** Texto da mensagem com as marcações pelo apelido atual (`@heitorschleder` vira `@Heitor`), para avisos. */
   readable(text: string) {

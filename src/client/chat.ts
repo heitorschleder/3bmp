@@ -71,6 +71,19 @@ export class ChatClient {
     const last = (c: DmChannel) => all[c]?.at(-1)?.id ?? Number.MAX_SAFE_INTEGER;
     return list.sort((a, b) => last(b) - last(a));
   });
+  /** Mensagens não lidas que chamam a pessoa: privadas de outra pessoa e marcações. Vira a bolinha da bandeja no app. */
+  readonly attention = computed(() => {
+    const me = this.deps.me();
+    const read = this.read.value;
+    const all = this.messages.value;
+    let n = 0;
+    for (const c of channels(all)) {
+      for (const m of all[c] ?? []) {
+        if (m.id > (read[c] ?? 0) && m.author !== me && (isDm(c) || this.mentionsMe(m))) n++;
+      }
+    }
+    return n;
+  });
   readonly totalUnread = computed(() => Object.values(this.unread.value).reduce((a: number, b) => a + (b ?? 0), 0));
 
   private readKey: string;

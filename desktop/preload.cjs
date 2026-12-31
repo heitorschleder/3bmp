@@ -8,6 +8,9 @@ contextBridge.exposeInMainWorld("desktop", {
   setHotkey: (accelerator) => ipcRenderer.invoke("hotkey:set", accelerator),
   getAutoStart: () => ipcRenderer.invoke("autostart:get"),
   setAutoStart: (on) => ipcRenderer.invoke("autostart:set", on),
+  setTray: (state) => ipcRenderer.send("tray:state", {
+    attention: Number(state?.attention) || 0, muted: typeof state?.muted === "boolean" ? state.muted : null,
+  }),
   onHotkey: (listener) => {
     const handler = () => listener();
     ipcRenderer.on("hotkey:pressed", handler);

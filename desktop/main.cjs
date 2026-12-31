@@ -1,7 +1,9 @@
 // 3BMP para Windows: uma janela que abre o site publicado, com o que o
-// navegador não oferece: seletor de tela, atalho global do microfone e
-// nada de freio com a janela minimizada.
-const { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, screen, session, shell } = require("electron");
+// navegador não oferece: seletor de tela, atalho global do microfone,
+// nada de freio com a janela minimizada e um ícone na bandeja do sistema.
+const {
+  app, BrowserWindow, Menu, Tray, desktopCapturer, globalShortcut, ipcMain, nativeImage, screen, session, shell,
+} = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { autoUpdater } = require("electron-updater");
@@ -19,7 +21,13 @@ let win = null;
 let picker = null;
 /** Atalho do microfone registrado no sistema agora. */
 let hotkey = null;
-/** Aberto pelo Windows ao ligar o computador: começa minimizado, sem tomar a tela. */
+/** @type {Tray | null} */
+let tray = null;
+/** Sair de verdade (menu da bandeja, atualização): aí fechar a janela fecha o app. */
+let quitting = false;
+/** O que o site contou por último: mensagens que chamam a pessoa e o microfone (null fora da voz). */
+let trayState = { attention: 0, muted: null };
+/** Aberto pelo Windows ao ligar o computador: começa escondido na bandeja, sem tomar a tela. */
 const AT_LOGIN = "--ao-ligar";
 const startedAtLogin = process.argv.includes(AT_LOGIN);
 
@@ -69,16 +77,25 @@ function createWindow() {
   });
   win.removeMenu();
   if (saved?.maximized) win.maximize();
-  win.once("ready-to-show", () => (startedAtLogin ? win?.minimize() : win?.show()));
-  win.on("close", () => {
+  win.once("ready-to-show", () => {
+    if (!startedAtLogin) win?.show();
+  });
+  win.on("close", (event) => {
     if (!win) return;
     try {
       fs.writeFileSync(boundsFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() }));
     } catch {
       // Sem onde gravar: abre no tamanho padrão da próxima vez.
     }
+    // Fechar a janela só esconde: o app segue na bandeja, com a voz e o atalho funcionando.
+    if (quitting) return;
+    event.preventDefault();
+    win.hide();
+    hiddenOnce();
   });
   win.on("closed", () => (win = null));
+  // Windows desligando ou saindo da conta: fecha de verdade, sem segurar o desligamento.
+  win.on("session-end", () => (quitting = true));
 
   const contents = win.webContents;
   contents.setWindowOpenHandler(({ url }) => {
@@ -108,6 +125,119 @@ function offlinePage() {
 <script>setTimeout(() => location.href = ${JSON.stringify(SITE)}, 5000)</script>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
+
+/* Bandeja do sistema ------------------------------------------------------------------------ */
+
+const ICON = path.join(__dirname, "build/icon.png");
+
+/** Pinta um círculo (BGRA) num bitmap quadrado de lado `size`: centro (cx, cy), raio r, com borda escura. */
+function circle(bitmap, size, cx, cy, r) {
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+      if (d > r) continue;
+      const i = (y * size + x) * 4;
+      const edge = d > r - Math.max(1, r / 4);
+      bitmap[i] = edge ? 0x1a : 0x2a; // B
+      bitmap[i + 1] = edge ? 0x1a : 0x32; // G
+      bitmap[i + 2] = edge ? 0x1a : 0xe0; // R
+      bitmap[i + 3] = 0xff;
+    }
+  }
+}
+
+/** O ícone em `size` px, com a bolinha vermelha no canto quando há o que ver. */
+function trayIcon(size, dot) {
+  const base = nativeImage.createFromPath(ICON).resize({ width: size, height: size, quality: "best" });
+  if (!dot) return base;
+  const bitmap = Buffer.from(base.toBitmap());
+  circle(bitmap, size, size * 0.72, size * 0.28, size * 0.28);
+  return nativeImage.createFromBitmap(bitmap, { width: size, height: size });
+}
+
+/** Bolinha sozinha, para o selo no ícone da barra de tarefas. */
+function overlayDot() {
+  const size = 16;
+  const bitmap = Buffer.alloc(size * size * 4);
+  circle(bitmap, size, 8, 8, 7.5);
+  return nativeImage.createFromBitmap(bitmap, { width: size, height: size });
+}
+
+/** Mostra a janela (de onde estiver: escondida, minimizada ou atrás de outra). */
+function showWindow() {
+  if (!win) return createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function trayMenu() {
+  const { muted } = trayState;
+  return Menu.buildFromTemplate([
+    { label: "Abrir o 3BMP", click: showWindow },
+    {
+      label: muted === null ? "Microfone (entre num canal de voz)" : muted ? "Ligar o microfone" : "Desligar o microfone",
+      enabled: muted !== null,
+      // O mesmo caminho do atalho global: o site decide o que fazer.
+      click: () => win?.webContents.send("hotkey:pressed"),
+    },
+    { type: "separator" },
+    { label: "Sair do 3BMP", click: () => quit() },
+  ]);
+}
+
+function updateTray() {
+  if (!tray) return;
+  const { attention, muted } = trayState;
+  tray.setImage(trayIcon(process.platform === "win32" ? 16 : 18, attention > 0));
+  const parts = ["3BMP"];
+  if (attention) parts.push(attention === 1 ? "1 mensagem para você" : `${attention} mensagens para você`);
+  if (muted !== null) parts.push(muted ? "microfone desligado" : "microfone ligado");
+  tray.setToolTip(parts.join(", "));
+  tray.setContextMenu(trayMenu());
+  // Na barra de tarefas (janela aberta ou minimizada), o mesmo aviso como selo no ícone.
+  if (win && process.platform === "win32") {
+    win.setOverlayIcon(attention ? overlayDot() : null, attention ? `${attention} mensagens para você` : "");
+  }
+}
+
+function createTray() {
+  tray = new Tray(trayIcon(process.platform === "win32" ? 16 : 18, false));
+  tray.on("click", showWindow);
+  tray.on("double-click", showWindow);
+  updateTray();
+}
+
+/** Na primeira vez que a janela é fechada, avisa que o app continua na bandeja. */
+function hiddenOnce() {
+  const file = path.join(app.getPath("userData"), "bandeja.json");
+  if (fs.existsSync(file)) return;
+  try {
+    fs.writeFileSync(file, JSON.stringify({ avisado: true }));
+  } catch {
+    // Sem onde gravar: avisa de novo na próxima vez.
+  }
+  if (process.platform === "win32") {
+    tray?.displayBalloon({
+      iconType: "info", title: "O 3BMP continua aberto",
+      content: "Ele fica aqui na bandeja, com a voz e o atalho do microfone. Para fechar de vez, clique com o botão direito e em Sair.",
+    });
+  }
+}
+
+function quit() {
+  quitting = true;
+  app.quit();
+}
+
+ipcMain.on("tray:state", (event, state) => {
+  if (!win || event.sender !== win.webContents || !fromSite(event.senderFrame?.url ?? "")) return;
+  const attention = Number.isSafeInteger(state?.attention) && state.attention > 0 ? Math.min(state.attention, 999) : 0;
+  const muted = typeof state?.muted === "boolean" ? state.muted : null;
+  if (attention === trayState.attention && muted === trayState.muted) return;
+  trayState = { attention, muted };
+  updateTray();
+});
 
 /* Permissões e captura de tela ------------------------------------------------------------- */
 
@@ -225,19 +355,20 @@ ipcMain.handle("autostart:set", (event, on) => {
 
 /* Ciclo de vida -------------------------------------------------------------------------- */
 
-app.on("second-instance", () => {
-  if (!win) return createWindow();
-  if (win.isMinimized()) win.restore();
-  win.focus();
-});
+// Abrir o 3BMP de novo (atalho, menu Iniciar) traz a janela que está na bandeja.
+app.on("second-instance", showWindow);
+// Atualização, desligar o Windows, Sair: aí fechar a janela fecha mesmo.
+app.on("before-quit", () => (quitting = true));
 
 app.whenReady().then(() => {
   if (canAutoStart) autoStartByDefault();
   setUpSession();
   createWindow();
+  createTray();
   // A casca quase não muda (o site atualiza sozinho), mas quando mudar, instala ao fechar.
   if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify().catch((e) => console.error("atualização", e));
 });
 
 app.on("will-quit", () => globalShortcut.unregisterAll());
-app.on("window-all-closed", () => app.quit());
+// Sem janela (só depois de Sair), o app termina; fechar a janela só a esconde.
+app.on("window-all-closed", () => quitting && app.quit());

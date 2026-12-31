@@ -141,7 +141,8 @@ A pasta `desktop/` tem um app em Electron que abre o site publicado numa janela 
 
 - o atalho do microfone funciona com o jogo em foco (a tecla deixa de chegar ao jogo enquanto o app estiver aberto);
 - a voz e os timers não são freados com a janela minimizada;
-- abre junto com o Windows, minimizado (ligado por padrão; desliga clicando no ícone do 3BMP no canto do app);
+- abre junto com o Windows, escondido na bandeja (ligado por padrão; desliga clicando no ícone do 3BMP no canto do app);
+- fica na **bandeja do sistema**, ao lado do relógio: fechar a janela só a esconde, e a voz e o atalho continuam. Clicar no ícone abre a janela; o botão direito tem **Abrir o 3BMP**, **Desligar/Ligar o microfone** (dentro de um canal de voz) e **Sair do 3BMP**. Com mensagem privada ou marcação não lida, o ícone ganha uma bolinha vermelha, e o ícone na barra de tarefas também. O Windows põe ícone novo nos ícones ocultos (a setinha ^); para deixar à vista, arraste o ícone para a barra;
 - um seletor próprio de tela ou janela, com o som do computador inteiro (o site pede ao navegador para tirar desse som o que o próprio 3BMP toca).
 
 O instalador é montado pelo GitHub Actions (`.github/workflows/desktop.yml`) e publicado no GitHub Releases. Para lançar uma versão, suba `version` em `desktop/package.json` e crie a tag `v<versão>`. O app instalado se atualiza sozinho. O instalador não é assinado, então na primeira vez o Windows avisa: clique em **Mais informações** e **Executar assim mesmo**. Quem usa o site no Windows vê o link **Baixar o app para Windows**.
