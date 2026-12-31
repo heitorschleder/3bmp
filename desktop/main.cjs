@@ -239,6 +239,38 @@ ipcMain.on("tray:state", (event, state) => {
   updateTray();
 });
 
+/* Atualização do app ---------------------------------------------------------------------- */
+
+/** Versão nova já baixada, esperando a pessoa aceitar (ou o próximo Sair). */
+let readyVersion = null;
+autoUpdater.autoDownload = true;
+// Quem disse "Depois" recebe a versão nova ao clicar em Sair.
+autoUpdater.autoInstallOnAppQuit = true;
+autoUpdater.on("update-downloaded", (info) => {
+  readyVersion = info.version;
+  offerUpdate();
+});
+autoUpdater.on("error", (e) => console.error("atualização", e));
+
+function checkUpdates() {
+  if (readyVersion) return offerUpdate();
+  autoUpdater.checkForUpdates().catch((e) => console.error("atualização", e));
+}
+
+/** Pede ao site para mostrar o aviso "Atualizar agora / Depois". */
+function offerUpdate() {
+  if (readyVersion && win && !win.webContents.isLoading()) win.webContents.send("update:ready", readyVersion);
+}
+
+ipcMain.handle("update:pending", (event) => (fromMainWindow(event) ? readyVersion : null));
+ipcMain.handle("update:install", (event) => {
+  if (!fromMainWindow(event) || !readyVersion) return false;
+  quitting = true;
+  // Silencioso e abrindo de novo no fim: a pessoa vê o app fechar e voltar já atualizado.
+  setImmediate(() => autoUpdater.quitAndInstall(true, true));
+  return true;
+});
+
 /* Permissões e captura de tela ------------------------------------------------------------- */
 
 function setUpSession() {
@@ -365,8 +397,12 @@ app.whenReady().then(() => {
   setUpSession();
   createWindow();
   createTray();
-  // A casca quase não muda (o site atualiza sozinho), mas quando mudar, instala ao fechar.
-  if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify().catch((e) => console.error("atualização", e));
+  // A casca quase não muda (o site atualiza sozinho). Quando muda, baixa e pergunta pelo site se quer atualizar agora.
+  // O app passa dias na bandeja: confere de novo a cada 4 horas e lembra quem disse "Depois".
+  if (app.isPackaged) {
+    checkUpdates();
+    setInterval(checkUpdates, 4 * 60 * 60_000);
+  }
 });
 
 app.on("will-quit", () => globalShortcut.unregisterAll());
